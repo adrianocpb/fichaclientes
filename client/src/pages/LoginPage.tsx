@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { Brand } from '../components/Layout';
 import { useAuth } from '../lib/auth';
 
 /** Login. Fica no endereço pedido: depois de entrar, abre a ficha que veio pelo link do PAM. */
@@ -15,7 +16,9 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-full flex-col">
-      <div className="bg-navy px-[max(3vw,16px)] py-3 font-bold text-white">Ficha do cliente</div>
+      <div className="border-b border-line bg-white px-[max(3vw,16px)] py-3">
+        <Brand />
+      </div>
       <div className="flex flex-1 items-start justify-center px-4 py-12 sm:items-center">
         <form
           className="card flex w-full max-w-[420px] flex-col gap-4 p-8"
