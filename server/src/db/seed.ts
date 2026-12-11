@@ -16,7 +16,8 @@ export const DEMO_PASSWORD = 'demo1234';
 interface DemoClient {
   name: string;
   pam: string;
-  resp: string;
+  /** Quem preencheu os termômetros e o radar (só para o histórico da demonstração). */
+  autor: string;
   companies: string[];
   aliases?: string[];
   values: Record<string, string | [string, string]>;
@@ -29,7 +30,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'Grupo Sol Nascente',
     pam: '10432',
-    resp: 'Ana Souza',
+    autor: 'Ana Souza',
     companies: ['RC', 'DPI'],
     aliases: ['SOL NASCENTE COMERCIO LTDA', 'SOL NASCENTE NATAL LTDA', 'SOL NASCENTE MOSSORO LTDA', 'SN FRANQUIAS LTDA'],
     values: { risco: 'Alto', perfil: 'Conservador', atendimento: 'Alto', retorno: 'Menos de 24h', reclamacao: ['Sim', 'Atraso na folha de outubro'], segmento: 'High touch' },
@@ -44,7 +45,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'Construtora Horizonte',
     pam: '10377',
-    resp: 'Bruno Lima',
+    autor: 'Bruno Lima',
     companies: ['RC'],
     aliases: ['CONSTRUTORA HORIZONTE LTDA'],
     values: { risco: 'Alto', perfil: 'Arrojado', atendimento: 'Médio', retorno: 'Mais de 24h', reunioes: 'Trimestral', reclamacao: 'Não', segmento: 'Mid touch', observacao: 'Gosta de receber o relatório antes da reunião.' },
@@ -59,7 +60,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'Alfa Distribuidora',
     pam: '10218',
-    resp: 'Carla Mendes',
+    autor: 'Carla Mendes',
     companies: ['RC', 'BKP'],
     aliases: ['ALFA DISTRIBUIDORA DE ALIMENTOS EIRELI'],
     values: { risco: 'Alto', perfil: 'Prático', atendimento: 'Médio', retorno: 'Menos de 24h', reunioes: 'Mensal', reclamacao: 'Não', segmento: 'Mid touch', observacao: 'Responde rápido pelo WhatsApp.' },
@@ -70,7 +71,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'Clínica Vida Plena',
     pam: '10611',
-    resp: 'Ana Souza',
+    autor: 'Ana Souza',
     companies: ['RC'],
     values: { risco: 'Alto', atendimento: 'Baixo', retorno: 'Mais de 24h', reclamacao: ['Sim', 'Erro na guia de ISS'] },
     signals: [
@@ -84,7 +85,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'TechNorte Software',
     pam: '10501',
-    resp: 'Bruno Lima',
+    autor: 'Bruno Lima',
     companies: ['RC'],
     aliases: ['TECHNORTE SOFTWARE LTDA'],
     values: { risco: 'Baixo', perfil: 'Arrojado', atendimento: 'Alto', retorno: 'Menos de 24h', reunioes: 'Semanal', reclamacao: 'Não', segmento: 'High touch', observacao: 'Valoriza indicadores mensais em painel.' },
@@ -94,7 +95,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'Padaria Trigo Fino',
     pam: '10125',
-    resp: 'Carla Mendes',
+    autor: 'Carla Mendes',
     companies: ['RC'],
     aliases: ['PADARIA TRIGO FINO LTDA ME'],
     values: { risco: 'Médio', perfil: 'Prático', atendimento: 'Médio', retorno: 'Menos de 24h', reunioes: 'Semestral', reclamacao: 'Não', segmento: 'Low touch' },
@@ -103,7 +104,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'Mercantil Costa Branca',
     pam: '10740',
-    resp: 'Ana Souza',
+    autor: 'Ana Souza',
     companies: ['RC', 'DPI'],
     aliases: ['MERCANTIL COSTA BRANCA LTDA'],
     values: { risco: 'Alto', perfil: 'Conservador', atendimento: 'Médio', retorno: 'Mais de 24h', reunioes: 'Mensal', reclamacao: 'Não', segmento: 'Mid touch' },
@@ -117,7 +118,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'Ótica Visão Clara',
     pam: '10803',
-    resp: 'Bruno Lima',
+    autor: 'Bruno Lima',
     companies: ['RC'],
     values: { risco: 'Baixo', perfil: 'Prático', atendimento: 'Alto', retorno: 'Menos de 24h', reunioes: 'Trimestral', reclamacao: 'Não', segmento: 'Low touch', observacao: 'Prefere reuniões curtas por vídeo.' },
     nps: [9],
@@ -125,7 +126,7 @@ const CLIENTS: DemoClient[] = [
   {
     name: 'Agropecuária Serra Verde',
     pam: '10955',
-    resp: 'Carla Mendes',
+    autor: 'Carla Mendes',
     companies: ['RC', 'STX'],
     values: { risco: 'Médio', perfil: 'Conservador', atendimento: 'Alto', retorno: 'Menos de 24h', reunioes: 'Mensal', reclamacao: 'Não', segmento: 'High touch' },
     signals: [[7, 'Filho do fundador assumiu a gestão']],
@@ -164,8 +165,8 @@ export function seedDemo(db: DB) {
 
   CLIENTS.forEach((c, ci) => {
     const id = db
-      .prepare(`INSERT INTO clients (name, pam_code, responsible_id, client_since, is_group, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(c.name, c.pam, userId.get(c.resp), `${2018 + (ci % 6)}-03`, (c.aliases?.length ?? 0) > 1 ? 1 : 0, now, now).lastInsertRowid;
+      .prepare(`INSERT INTO clients (name, pam_code, client_since, is_group, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(c.name, c.pam, `${2018 + (ci % 6)}-03`, (c.aliases?.length ?? 0) > 1 ? 1 : 0, now, now).lastInsertRowid;
     for (const code of c.companies) db.prepare('INSERT INTO client_companies (client_id, company_id) VALUES (?, ?)').run(id, company.get(code));
     for (const a of new Set([c.name, ...(c.aliases ?? [])])) {
       db.prepare('INSERT INTO client_aliases (client_id, name, norm) VALUES (?, ?, ?)').run(id, a, normalizeName(a));
@@ -179,7 +180,7 @@ export function seedDemo(db: DB) {
         ind.id,
         opt,
         text,
-        userId.get(c.resp),
+        userId.get(c.autor),
         now,
       );
     }
@@ -188,7 +189,7 @@ export function seedDemo(db: DB) {
         id,
         signals[n - 1].id,
         note || null,
-        userId.get(c.resp),
+        userId.get(c.autor),
         now,
       );
     }

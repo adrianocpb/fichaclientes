@@ -100,8 +100,6 @@ export interface ClientSummary {
   active: number;
   origin: 'manual' | 'importacao';
   client_since: string | null;
-  responsible_id: number | null;
-  responsible_name: string | null;
   companies: Company[];
   aliases: { id: number; name: string }[];
   values: Record<string, Value>;

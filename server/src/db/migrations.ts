@@ -49,7 +49,6 @@ CREATE TABLE clients (
   name TEXT NOT NULL,
   -- Código do cliente no PAM: é o que vai no link (/cliente/<codigo>).
   pam_code TEXT UNIQUE,
-  responsible_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   client_since TEXT,
   is_group INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,

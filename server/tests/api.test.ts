@@ -47,21 +47,19 @@ describe('cores e resumo', () => {
 });
 
 describe('edição dos termômetros e do radar', () => {
-  it('colaborador edita só a própria carteira; gestor edita todas', async () => {
+  it('todos os perfis editam qualquer ficha e tudo vai para o histórico', async () => {
     const { agent, as } = await setup();
     const ana = await as('ana@demo.com');
-    const bruno = await as('bruno@demo.com');
-    const sol = await byName(agent, 'Grupo Sol Nascente');
     const horizonte = await byName(agent, 'Construtora Horizonte');
-    const ficha = (await agent.get(`/api/clients/${sol.id}`)).body;
+    const ficha = (await agent.get(`/api/clients/${horizonte.id}`)).body;
+    expect(ficha.can_edit).toBe(true);
+    expect(ficha).not.toHaveProperty('responsible_id');
     const risco = ficha.indicators.find((i: { key: string }) => i.key === 'risco');
     const medio = risco.options.find((o: { label: string }) => o.label === 'Médio').id;
 
-    await ana.put(`/api/clients/${sol.id}/values/${risco.id}`).send({ option_id: medio, reason: 'Pagou em dia' }).expect(200);
-    await ana.put(`/api/clients/${horizonte.id}/values/${risco.id}`).send({ option_id: medio }).expect(403);
-    await bruno.put(`/api/clients/${horizonte.id}/values/${risco.id}`).send({ option_id: medio }).expect(200);
+    await ana.put(`/api/clients/${horizonte.id}/values/${risco.id}`).send({ option_id: medio, reason: 'Pagou em dia' }).expect(200);
 
-    const log = (await agent.get(`/api/clients/${sol.id}`)).body.log;
+    const log = (await agent.get(`/api/clients/${horizonte.id}`)).body.log;
     expect(log[0]).toMatchObject({ field: 'Risco do negócio', from_value: 'Alto', to_value: 'Médio', reason: 'Pagou em dia', user_name: 'Ana Souza' });
   });
 

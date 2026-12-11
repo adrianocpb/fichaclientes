@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router } from 'express';
 import { z } from 'zod';
 import type { DB } from '../db/connection.js';
 import { requireAdmin, type AuthUser } from '../lib/auth.js';
@@ -7,11 +7,6 @@ import { normalizeName } from '../lib/names.js';
 import { buildSummaries, loadIndicators, portfolioNps } from '../lib/summary.js';
 import { nowIso, todayLocal } from '../lib/time.js';
 import { bool, optionalId, optionalText, requiredText, sentOnly } from '../lib/validation.js';
-
-/** Colaborador edita as fichas da sua carteira (ou sem responsável); gestor e admin, todas. */
-export function canEditClient(user: AuthUser, responsibleId: number | null) {
-  return user.role !== 'colaborador' || responsibleId === null || responsibleId === user.id;
-}
 
 export function logChange(
   db: DB,
@@ -39,17 +34,9 @@ export function addAlias(db: DB, clientId: number, name: string) {
 }
 
 function clientRow(db: DB, id: number) {
-  const row = db.prepare('SELECT id, name, responsible_id FROM clients WHERE id = ?').get(id) as
-    | { id: number; name: string; responsible_id: number | null }
-    | undefined;
+  const row = db.prepare('SELECT id, name FROM clients WHERE id = ?').get(id) as { id: number; name: string } | undefined;
   if (!row) throw notFound('Cliente');
   return row;
-}
-
-function assertCanEdit(req: Request, responsibleId: number | null) {
-  if (!canEditClient(req.user!, responsibleId)) {
-    throw new HttpError(403, 'Você só pode editar as fichas da sua carteira. Peça ao gestor ou ao responsável.');
-  }
 }
 
 export function clientsRouter(db: DB) {
@@ -99,7 +86,8 @@ export function clientsRouter(db: DB) {
       signals,
       log,
       indicators: loadIndicators(db, { activeOnly: true }).map((i) => ({ ...i, options: i.options.filter((o) => o.active) })),
-      can_edit: canEditClient(req.user!, summary.responsible_id),
+      // Todos os perfis preenchem termômetros e radar (quem atende cada cliente está no PAM).
+      can_edit: true,
     });
   });
 
@@ -107,7 +95,6 @@ export function clientsRouter(db: DB) {
 
   r.put('/:id/values/:indicatorId', (req, res) => {
     const client = clientRow(db, idParam(req));
-    assertCanEdit(req, client.responsible_id);
     const indicatorId = Number(req.params.indicatorId);
     const ind = loadIndicators(db).find((i) => i.id === indicatorId && i.active);
     if (!ind) throw notFound('Indicador');
@@ -141,7 +128,6 @@ export function clientsRouter(db: DB) {
 
   r.put('/:id/signals/:signalId', (req, res) => {
     const client = clientRow(db, idParam(req));
-    assertCanEdit(req, client.responsible_id);
     const signal = db.prepare('SELECT id, label FROM signals WHERE id = ? AND active = 1').get(Number(req.params.signalId)) as
       | { id: number; label: string }
       | undefined;
@@ -173,7 +159,6 @@ export function clientsRouter(db: DB) {
   const clientSchema = z.object({
     name: requiredText(200),
     pam_code: optionalText(40),
-    responsible_id: optionalId,
     client_since: optionalText(20),
     is_group: bool.default(false),
     active: bool.default(true),
@@ -193,10 +178,10 @@ export function clientsRouter(db: DB) {
     const id = db.transaction(() => {
       const newId = db
         .prepare(
-          `INSERT INTO clients (name, pam_code, responsible_id, client_since, is_group, active, origin, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?)`,
+          `INSERT INTO clients (name, pam_code, client_since, is_group, active, origin, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'manual', ?, ?)`,
         )
-        .run(d.name, d.pam_code, d.responsible_id, d.client_since, d.is_group, d.active, now, now).lastInsertRowid;
+        .run(d.name, d.pam_code, d.client_since, d.is_group, d.active, now, now).lastInsertRowid;
       setCompanies(newId, d.company_ids);
       for (const a of new Set([d.name, ...d.aliases])) addAlias(db, newId, a);
       return newId;
@@ -206,7 +191,7 @@ export function clientsRouter(db: DB) {
 
   r.put('/:id', requireAdmin, (req, res) => {
     const id = idParam(req);
-    const before = db.prepare('SELECT c.*, u.name AS responsible_name FROM clients c LEFT JOIN users u ON u.id = c.responsible_id WHERE c.id = ?').get(id) as
+    const before = db.prepare('SELECT * FROM clients WHERE id = ?').get(id) as
       | Record<string, unknown>
       | undefined;
     if (!before) throw notFound('Cliente');
@@ -214,7 +199,7 @@ export function clientsRouter(db: DB) {
     db.transaction(() => {
       const sets: string[] = [];
       const params: unknown[] = [];
-      for (const k of ['name', 'pam_code', 'responsible_id', 'client_since', 'is_group', 'active'] as const) {
+      for (const k of ['name', 'pam_code', 'client_since', 'is_group', 'active'] as const) {
         if (k in d) {
           sets.push(`${k} = ?`);
           params.push(d[k]);
@@ -222,10 +207,6 @@ export function clientsRouter(db: DB) {
       }
       if (sets.length) db.prepare(`UPDATE clients SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`).run(...params, nowIso(), id);
       if (d.company_ids) setCompanies(id, d.company_ids);
-      if ('responsible_id' in d && d.responsible_id !== before.responsible_id) {
-        const to = d.responsible_id ? ((db.prepare('SELECT name FROM users WHERE id = ?').get(d.responsible_id) as { name: string } | undefined)?.name ?? null) : null;
-        logChange(db, req.user, id, 'Responsável', (before.responsible_name as string | null) ?? null, to);
-      }
       if (d.name && d.name !== before.name) logChange(db, req.user, id, 'Nome na ficha', before.name as string, d.name);
     })();
     res.json(buildSummaries(db, [id])[0]);

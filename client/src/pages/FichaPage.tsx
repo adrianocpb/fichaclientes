@@ -79,11 +79,10 @@ export function FichaPage() {
             {!c.active && <Chip color="neutro">Inativo</Chip>}
           </div>
           <p className="text-sm text-muted">
-            Código PAM {c.pam_code ?? '—'} · Responsável: {c.responsible_name ?? 'sem responsável'}
+            Código PAM {c.pam_code ?? '—'}
             {c.client_since ? ` · Cliente desde ${c.client_since}` : ''}
           </p>
           {c.aliases.length > 1 && <p className="text-sm text-muted">Razões sociais: {c.aliases.map((a) => a.name).join('; ')}</p>}
-          {!c.can_edit && <p className="text-sm text-muted">Somente leitura: esta ficha é da carteira de {c.responsible_name}.</p>}
         </div>
         <div className="flex w-full max-w-[300px] flex-col gap-2">
           <div className="flex items-center justify-between">

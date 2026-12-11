@@ -52,8 +52,6 @@ export interface ClientSummary {
   active: number;
   origin: string;
   client_since: string | null;
-  responsible_id: number | null;
-  responsible_name: string | null;
   companies: { id: number; code: string; name: string }[];
   aliases: { id: number; name: string }[];
   values: Record<string, ValueSummary>;
@@ -82,7 +80,7 @@ export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
   const where = ids ? `WHERE c.id IN (${ids.map(() => '?').join(',') || 'NULL'})` : '';
   const clients = db
     .prepare(
-      `SELECT c.*, u.name AS responsible_name FROM clients c LEFT JOIN users u ON u.id = c.responsible_id ${where} ORDER BY c.name COLLATE NOCASE`,
+      `SELECT c.* FROM clients c ${where} ORDER BY c.name COLLATE NOCASE`,
     )
     .all(...(ids ?? [])) as unknown as Omit<ClientSummary, 'companies' | 'aliases' | 'values' | 'nps' | 'pos_venda' | 'signals_count' | 'signals_color' | 'health' | 'completeness'>[];
   if (!clients.length) return [];

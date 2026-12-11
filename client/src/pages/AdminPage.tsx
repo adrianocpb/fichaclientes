@@ -47,9 +47,6 @@ export function AdminPage() {
 function useCompanies() {
   return useQuery({ queryKey: ['companies'], queryFn: () => api.get<(Company & { keywords: string; active: number })[]>('/catalog/companies') });
 }
-function useUserOptions() {
-  return useQuery({ queryKey: ['users', 'options'], queryFn: () => api.get<{ id: number; name: string }[]>('/users/options') });
-}
 
 // ---------------------------------------------------------------- Clientes
 
@@ -81,7 +78,6 @@ function ClientsTab() {
               <th className="th">Cliente</th>
               <th className="th">Código PAM</th>
               <th className="th">Empresas</th>
-              <th className="th">Responsável</th>
               <th className="th text-right">Razões sociais</th>
               <th className="th">Origem</th>
               <th className="th" />
@@ -98,7 +94,6 @@ function ClientsTab() {
                 </td>
                 <td className="td">{c.pam_code ?? <span className="t-vermelho font-semibold">sem código</span>}</td>
                 <td className="td">{c.companies.map((x) => x.code).join(', ') || '—'}</td>
-                <td className="td">{c.responsible_name ?? '—'}</td>
                 <td className="td text-right">{c.aliases.length}</td>
                 <td className="td">{c.origin === 'importacao' ? 'Importação' : 'Manual'}</td>
                 <td className="td text-right">
@@ -119,11 +114,9 @@ function ClientsTab() {
 function ClientModal({ client, onClose }: { client: ClientSummary | null; onClose: () => void }) {
   const qc = useQueryClient();
   const companies = useCompanies();
-  const users = useUserOptions();
   const [form, setForm] = useState({
     name: client?.name ?? '',
     pam_code: client?.pam_code ?? '',
-    responsible_id: client?.responsible_id ?? null,
     client_since: client?.client_since ?? '',
     is_group: !!client?.is_group,
     active: client ? !!client.active : true,
@@ -180,16 +173,6 @@ function ClientModal({ client, onClose }: { client: ClientSummary | null; onClos
         </Field>
         <Field label="Cliente desde">
           <input className="input" type="date" value={form.client_since} onChange={(e) => set('client_since', e.target.value)} />
-        </Field>
-        <Field label="Responsável">
-          <select className="input" value={form.responsible_id ?? ''} onChange={(e) => set('responsible_id', e.target.value ? Number(e.target.value) : null)}>
-            <option value="">Sem responsável</option>
-            {(users.data ?? []).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
         </Field>
         <div className="flex flex-col justify-end gap-2 text-[15px]">
           <label className="flex items-center gap-2">
@@ -277,7 +260,7 @@ function UsersTab() {
     <section className="card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
-          Administrador: tudo. Gestor: edita todas as fichas e importa pesquisas. Colaborador: edita as fichas pelas quais responde (e as sem responsável).
+          Administrador: tudo. Gestor: preenche as fichas e importa pesquisas. Colaborador: preenche as fichas (termômetros e radar).
         </p>
         <button className="btn-primary" onClick={() => setEditing('new')}>
           <Plus size={18} /> Novo usuário

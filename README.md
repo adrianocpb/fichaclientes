@@ -16,7 +16,7 @@ Portal com a ficha de cada cliente: satisfação (NPS e pós-venda, importados d
   - Cada opção pode ter um texto de "como atender".
 - **Histórico.** Toda alteração fica registrada com o valor anterior e o novo, quem alterou, quando e o motivo.
 - **Carteira.**
-  - Indicadores no topo e filtros que ficam na URL: empresa, responsável, saúde, radar, NPS, ficha incompleta e cada termômetro.
+  - Indicadores no topo e filtros que ficam na URL: empresa, saúde, radar, NPS, ficha incompleta e cada termômetro.
   - Mapa de calor com todos os clientes.
   - Na ficha, é possível navegar para o anterior e o próximo da lista filtrada.
 - **Importação da planilha** (.xlsx exportado do sistema de pesquisa):
@@ -26,15 +26,17 @@ Portal com a ficha de cada cliente: satisfação (NPS e pós-venda, importados d
   - Cada nome aparece com uma situação: reconhecido, parecido (confirmar) ou não encontrado (criar, vincular ou ignorar).
   - Reimportar o mesmo arquivo não duplica respostas.
   - **E-mail, telefone e IP da planilha não são lidos nem guardados** (LGPD).
-- **Admin.** Cadastro de clientes (código PAM, responsável, empresas, razões sociais), usuários, termômetros, sinais e limites de cor, e palavras-chave das empresas.
+- **Admin.** Cadastro de clientes (código PAM, empresas, razões sociais), usuários, termômetros, sinais e limites de cor, e palavras-chave das empresas.
 
 ## Perfis
 
 | Perfil | Pode |
 | --- | --- |
 | Admin | Tudo, inclusive cadastros e configuração |
-| Gestor | Editar todas as fichas e importar pesquisas |
-| Colaborador | Ver todas as fichas; editar as fichas pelas quais é responsável e as que não têm responsável |
+| Gestor | Preencher as fichas e importar pesquisas |
+| Colaborador | Preencher as fichas (termômetros e radar) |
+
+Quem atende cada cliente não fica neste sistema: essa informação já está no PAM.
 
 O login é por e-mail e senha. Com "manter conectado", a sessão dura 24 h, mesmo fechando o navegador (configurável por `SESSION_REMEMBER_HOURS`); sem isso, acaba ao fechar o navegador (no máximo 12 h). O SSO (Microsoft/Google) fica para a fase 2.
 

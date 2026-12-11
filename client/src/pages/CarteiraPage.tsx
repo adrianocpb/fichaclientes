@@ -32,7 +32,6 @@ export function CarteiraPage() {
   const list = useQuery({ queryKey: ['clients'], queryFn: () => api.get<ClientList>('/clients') });
   const indicators = useQuery({ queryKey: ['indicators'], queryFn: () => api.get<Indicator[]>('/catalog/indicators') });
   const companies = useQuery({ queryKey: ['companies'], queryFn: () => api.get<Company[]>('/catalog/companies') });
-  const users = useQuery({ queryKey: ['users-options'], queryFn: () => api.get<{ id: number; name: string }[]>('/users/options') });
 
   const set = (k: string, v: string) => {
     const p = new URLSearchParams(params);
@@ -61,7 +60,6 @@ export function CarteiraPage() {
         if (!hay.includes(q)) return false;
       }
       if (f('empresa') && !c.companies.some((co) => String(co.id) === f('empresa'))) return false;
-      if (f('resp') === 'sem' ? c.responsible_id !== null : f('resp') && String(c.responsible_id) !== f('resp')) return false;
       if (f('saude') && c.health !== f('saude')) return false;
       if (f('sinais') === '1' && c.signals_count < 1) return false;
       if (f('sinais') === 'vermelho' && c.signals_color !== 'vermelho') return false;
@@ -154,7 +152,6 @@ export function CarteiraPage() {
             <input className="input" value={f('q')} onChange={(e) => set('q', e.target.value)} placeholder="Ex.: Sol Nascente" />
           </label>
           {select('empresa', 'Empresa', [['', 'Todas'], ...(companies.data ?? []).map((c) => [String(c.id), c.name] as [string, string])])}
-          {select('resp', 'Responsável', [['', 'Todos'], ['sem', 'Sem responsável'], ...(users.data ?? []).map((u) => [String(u.id), u.name] as [string, string])])}
           {select('saude', 'Saúde', [
             ['', 'Todas'],
             ['vermelho', 'Agir agora'],
@@ -224,7 +221,6 @@ export function CarteiraPage() {
               <th className="th">Saúde</th>
               <th className="th">Sinais</th>
               <th className="th">Empresas</th>
-              <th className="th">Resp.</th>
               <th className="th">NPS</th>
               <th className="th">Pós-venda</th>
               {optionInds.map((i) => (
@@ -256,7 +252,6 @@ export function CarteiraPage() {
                   <td className={`td c-${c.health} font-semibold`}>{HEALTH_LABEL[c.health]}</td>
                   <td className={`td c-${c.signals_color} font-semibold`}>{c.signals_count}</td>
                   <td className="td whitespace-nowrap">{c.companies.map((co) => co.code).join(' · ') || '—'}</td>
-                  <td className="td whitespace-nowrap">{c.responsible_name?.split(' ').map((p, i) => (i ? `${p[0]}.` : p)).join(' ') ?? '—'}</td>
                   <td className={`td c-${c.nps?.color ?? 'neutro'} font-semibold`}>{fmtScore(c.nps?.average)}</td>
                   <td className={`td c-${c.pos_venda?.color ?? 'neutro'} font-semibold`}>{fmtScore(c.pos_venda?.last_score)}</td>
                   {optionInds.map((i) => {

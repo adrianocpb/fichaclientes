@@ -12,11 +12,6 @@ const COLS = 'id, name, email, role, active, last_login_at, created_at';
 export function usersRouter(db: DB) {
   const r = Router();
 
-  /** Lista curta para escolher responsável (todos os perfis). */
-  r.get('/options', (_req, res) => {
-    res.json(db.prepare('SELECT id, name FROM users WHERE active = 1 ORDER BY name COLLATE NOCASE').all());
-  });
-
   r.get('/', requireAdmin, (_req, res) => {
     res.json(db.prepare(`SELECT ${COLS} FROM users ORDER BY active DESC, name COLLATE NOCASE`).all());
   });
