@@ -1,0 +1,38 @@
+# Ficha do cliente no Fly.io. Antes do primeiro deploy:
+#   fly apps create fichaclientes
+#   fly volumes create data --region gru --size 1
+#   fly secrets set ADMIN_EMAIL=... ADMIN_PASSWORD=...
+app = "fichaclientes"
+primary_region = "gru"
+
+[build]
+
+[env]
+  PORT = "8080"
+  DB_PATH = "/data/app.db"
+  BACKUP_DIR = "/data/backups"
+  APP_TIMEZONE = "America/Sao_Paulo"
+  COOKIE_SECURE = "true"
+  TRUST_PROXY = "true"
+
+[mounts]
+  source = "data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/api/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

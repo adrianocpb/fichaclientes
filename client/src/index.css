@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+/*
+ * Ficha do cliente. Lógica de cores (mesma dos wireframes):
+ *  verde = bom · amarelo = atenção · vermelho = agir · azul = informativo · neutro = sem cor / vazio.
+ * Fundo claro com texto escuro da mesma cor (contraste ≥ 4.5:1). Cabeçalho azul-marinho, ações em azul.
+ */
+@theme {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  --color-ink: #17202a;
+  --color-muted: #56606b;
+  --color-line: #d5dbe1;
+  --color-line-2: #c3cad2;
+  --color-paper: #f4f6f8;
+  --color-navy: #14324f;
+  --color-action: #1f5fd1;
+  --color-action-dark: #16469c;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-paper text-ink antialiased; }
+
+@utility card { @apply rounded-[10px] border border-line bg-white; }
+@utility input {
+    @apply w-full rounded-md border border-line-2 bg-white px-3 py-2 text-[15px] text-ink placeholder:text-[#8a939c]
+      focus:border-action focus:ring-1 focus:ring-action focus:outline-none disabled:bg-paper disabled:text-muted;
+}
+@utility label { @apply mb-1 block text-[13px] text-muted; }
+@utility btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-4 py-2 text-[15px] font-medium whitespace-nowrap transition
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary { @apply btn bg-action text-white hover:bg-action-dark; }
+@utility btn-secondary { @apply btn border border-line-2 bg-white text-ink hover:bg-paper; }
+@utility btn-ghost { @apply btn px-2 text-action hover:bg-[#e5edfb]; }
+@utility chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap; }
+@utility th { @apply border-b border-line px-3 py-2.5 text-left text-[13px] font-semibold whitespace-nowrap text-muted; }
+@utility td { @apply border-b border-[#e6eaee] px-3 py-2.5 align-middle text-sm; }
+
+/* Cores semânticas (fora de camada, vencem as utilitárias): fundo claro + texto escuro. "-on" = opção selecionada (tom um pouco mais forte). */
+.c-verde { background: #e2f4e8; color: #136b34; }
+.c-amarelo { background: #fdf0d2; color: #6e4700; }
+.c-vermelho { background: #fde6e3; color: #9e1c13; }
+.c-azul { background: #e5edfb; color: #1d4396; }
+.c-neutro { background: #eef1f4; color: #56606b; }
+.on-verde { background: #d3efdc; color: #136b34; font-weight: 700; }
+.on-amarelo { background: #fbe6b4; color: #6e4700; font-weight: 700; }
+.on-vermelho { background: #fbd6d1; color: #9e1c13; font-weight: 700; }
+.on-azul { background: #e5edfb; color: #1d4396; font-weight: 700; }
+.on-neutro { background: #e6eaee; color: #17202a; font-weight: 700; }
+.t-verde { color: #136b34; }
+.t-amarelo { color: #6e4700; }
+.t-vermelho { color: #9e1c13; }
+.t-azul { color: #1d4396; }
+.t-neutro { color: #17202a; }

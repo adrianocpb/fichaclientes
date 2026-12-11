@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data/*.db
+data/*.db-*
+data/backups/
+*.log
+.env
+*.tsbuildinfo
+# Planilhas reais de pesquisa nunca entram no repositório (dados de clientes)
+*.xlsx
+!server/tests/fixtures/*.xlsx
