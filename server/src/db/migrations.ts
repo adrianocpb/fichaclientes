@@ -189,4 +189,14 @@ CREATE TABLE settings (
 );
 `,
   },
+  {
+    // Risco passa a ser do negócio do cliente (não entra mais na saúde) e o atendimento vira informativo.
+    id: '002_risco_negocio_atendimento_informativo',
+    sql: `
+UPDATE indicators SET in_health = 0,
+  help = 'Risco do negócio do cliente (perfil tributário específico, operação arriscada etc.). Não é o risco de sair da carteira: isso é o radar de saída.'
+  WHERE key = 'risco';
+UPDATE indicator_options SET color = 'azul' WHERE indicator_id IN (SELECT id FROM indicators WHERE key = 'atendimento');
+`,
+  },
 ];

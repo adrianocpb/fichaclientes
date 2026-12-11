@@ -17,7 +17,9 @@ Portal com a ficha de cada cliente: satisfação (NPS e pós-venda, importados d
 - **Histórico.** Toda alteração fica registrada com o valor anterior e o novo, quem alterou, quando e o motivo.
 - **Carteira.**
   - Indicadores no topo e filtros que ficam na URL: empresa, saúde, radar, NPS, ficha incompleta e cada termômetro.
-  - Mapa de calor com todos os clientes.
+  - Mapa de calor com todos os clientes, ordenável por qualquer coluna, com 10, 30, 50 ou 100 clientes por página.
+  - Botão **Exportar Excel**: todos os clientes filtrados, na ordem do painel, com as mesmas cores, as razões sociais e o link de cada ficha.
+  - A coluna **Preenchida** mostra quanto da ficha está preenchido: termômetros preenchidos ÷ termômetros que contam para a ficha completa.
   - Na ficha, é possível navegar para o anterior e o próximo da lista filtrada.
 - **Importação da planilha** (.xlsx exportado do sistema de pesquisa):
   - O tipo de pesquisa vem do nome: "Anual" vira NPS, "Pós Vendas" vira pós-venda, as demais não são importadas.
@@ -47,7 +49,9 @@ O login é por e-mail e senha. Com "manter conectado", a sessão dura 24 h, mesm
 - **Notas de 0 a 10:** 9–10 verde, 7–8 amarelo, 0–6 vermelho. Os limites são configuráveis.
 - **NPS da carteira:** % promotores − % detratores.
 - **Radar:** amarelo a partir de 1 sinal, vermelho a partir de 3. Os limites são configuráveis.
-- **Saúde do cliente:** a pior cor entre NPS, pós-venda, radar e os termômetros marcados como "entra na saúde" (por padrão, só o risco).
+- **Saúde do cliente:** a pior cor entre NPS, pós-venda, radar e os termômetros marcados como "entra na saúde" (por padrão, nenhum).
+- **Risco do negócio** é sobre o próprio cliente (perfil tributário específico, operação arriscada etc.), não sobre o risco de ele sair da carteira; por isso não entra na saúde. O risco de saída é o radar.
+- **Atendimento**, perfil, reuniões e segmento são informativos (azul).
 
 ## Rodar localmente
 

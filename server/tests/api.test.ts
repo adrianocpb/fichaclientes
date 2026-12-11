@@ -91,3 +91,40 @@ describe('administração', () => {
     await agent.put('/api/catalog/settings').send({ signals_amber: 4, signals_red: 3 }).expect(400);
   });
 });
+
+describe('carteira', () => {
+  it('risco é do negócio do cliente (fora da saúde) e atendimento é informativo', async () => {
+    const { agent } = await setup();
+    const inds = (await agent.get('/api/catalog/indicators').expect(200)).body as { key: string; in_health: number; options: { color: string }[] }[];
+    expect(inds.find((i) => i.key === 'risco')!.in_health).toBe(0);
+    expect(inds.find((i) => i.key === 'atendimento')!.options.every((o) => o.color === 'azul')).toBe(true);
+  });
+
+  it('exporta o Excel na ordem pedida, com o link de cada ficha', async () => {
+    const { agent, as } = await setup();
+    const ExcelJS = (await import('exceljs')).default;
+    const list = (await agent.get('/api/clients').expect(200)).body.clients as Summary[];
+    const ids = [list[2].id, list[0].id];
+    const ana = await as('ana@demo.com');
+    const res = await ana
+      .post('/api/clients/export')
+      .send({ ids })
+      .buffer(true)
+      .parse((r, cb) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(res.headers['content-type']).toMatch(/spreadsheetml/);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.body);
+    const ws = wb.worksheets[0];
+    expect(ws.rowCount).toBe(3);
+    expect(ws.getRow(2).getCell(1).value).toBe(list[2].name);
+    expect(ws.getRow(3).getCell(1).value).toBe(list[0].name);
+    const header = (ws.getRow(1).values as string[]).slice(1);
+    const link = ws.getRow(2).getCell(header.indexOf('Link da ficha') + 1).value as { hyperlink: string };
+    expect(link.hyperlink).toMatch(new RegExp(`/ficha/${list[2].id}$`));
+  });
+});

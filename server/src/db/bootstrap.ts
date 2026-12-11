@@ -27,7 +27,7 @@ export const DEFAULT_INDICATORS: IndicatorSeed[] = [
     key: 'risco',
     name: 'Risco do negócio',
     kind: 'options',
-    inHealth: true,
+    help: 'Risco do negócio do cliente (perfil tributário específico, operação arriscada etc.). Não é o risco de sair da carteira: isso é o radar de saída.',
     options: [
       ['Baixo', 'verde'],
       ['Médio', 'amarelo'],
@@ -60,9 +60,9 @@ export const DEFAULT_INDICATORS: IndicatorSeed[] = [
     name: 'Atendimento',
     kind: 'options',
     options: [
-      ['Baixo', 'vermelho'],
-      ['Médio', 'amarelo'],
-      ['Alto', 'verde'],
+      ['Baixo', 'azul'],
+      ['Médio', 'azul'],
+      ['Alto', 'azul'],
     ],
   },
   {

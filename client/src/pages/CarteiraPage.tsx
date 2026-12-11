@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { ArrowDown, ArrowUp, ArrowUpDown, Download } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ErrorBox, Spinner } from '../components/ui';
@@ -16,6 +17,35 @@ export function rememberList(ids: number[], search: string) {
     /* sem sessionStorage: a navegação entre fichas fica indisponível */
   }
 }
+
+const PAGE_SIZES = [10, 30, 50, 100];
+const DEFAULT_PAGE_SIZE = 30;
+/** Parâmetros de visualização (ordem e paginação), que "Limpar filtros" mantém. */
+const VIEW_KEYS = ['ordem', 'dir', 'por', 'pag'];
+
+/** Rótulo curto da coluna no painel. */
+const SHORT: Record<string, string> = { risco: 'Risco negócio', perfil: 'Perfil', retorno: 'Retorno', reclamacao: 'Recl.' };
+
+type SortValue = string | number | null;
+interface Column {
+  key: string;
+  label: string;
+  title?: string;
+  /** Direção do primeiro clique: os piores primeiro, quando faz sentido. */
+  first: 'asc' | 'desc';
+  value: (c: ClientSummary) => SortValue;
+}
+
+/** Compara mantendo os vazios sempre no fim, em qualquer direção. */
+function compare(a: SortValue, b: SortValue, dir: 'asc' | 'desc') {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  const r = typeof a === 'string' || typeof b === 'string' ? String(a).localeCompare(String(b), 'pt-BR') : a - b;
+  return dir === 'asc' ? r : -r;
+}
+
+const pctOf = (c: ClientSummary) => (c.completeness.total ? c.completeness.filled / c.completeness.total : 1);
 
 function npsPortfolioColor(n: number | null): Color {
   if (n === null) return 'neutro';
@@ -37,12 +67,42 @@ export function CarteiraPage() {
     const p = new URLSearchParams(params);
     if (v) p.set(k, v);
     else p.delete(k);
+    if (k !== 'pag') p.delete('pag');
     setParams(p, { replace: true });
   };
   const f = (k: string) => params.get(k) ?? '';
 
   const optionInds = (indicators.data ?? []).filter((i) => i.active && i.kind !== 'text');
   const risco = optionInds.find((i) => i.key === 'risco');
+
+  const columns = useMemo<Column[]>(
+    () => [
+      { key: 'nome', label: 'Cliente', first: 'asc', value: (c) => c.name },
+      { key: 'saude', label: 'Saúde', first: 'desc', value: (c) => (c.health === 'neutro' ? null : RANK[c.health]) },
+      { key: 'sinais', label: 'Sinais', first: 'desc', value: (c) => c.signals_count },
+      { key: 'empresas', label: 'Empresas', first: 'asc', value: (c) => c.companies.map((co) => co.code).join(' ') || null },
+      { key: 'nps', label: 'NPS', first: 'asc', value: (c) => c.nps?.average ?? null },
+      { key: 'pos', label: 'Pós-venda', first: 'asc', value: (c) => c.pos_venda?.last_score ?? null },
+      ...optionInds.map(
+        (i): Column => ({
+          key: `i${i.id}`,
+          label: SHORT[i.key] ?? i.name,
+          title: i.name,
+          first: 'asc',
+          value: (c) => {
+            const id = c.values[String(i.id)]?.option_id;
+            const pos = i.options.findIndex((o) => o.id === id);
+            return pos < 0 ? null : pos;
+          },
+        }),
+      ),
+      { key: 'ficha', label: 'Preenchida', title: 'Quanto da ficha está preenchido: termômetros preenchidos ÷ termômetros que contam para a ficha completa', first: 'asc', value: pctOf },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [indicators.data],
+  );
+  const sortKey = f('ordem') || 'sinais';
+  const sortDir: 'asc' | 'desc' = f('dir') === 'asc' || f('dir') === 'desc' ? (f('dir') as 'asc' | 'desc') : (columns.find((c) => c.key === sortKey)?.first ?? 'desc');
 
   const rows = useMemo(() => {
     const all = (list.data?.clients ?? []).filter((c) => (f('inativos') ? true : c.active));
@@ -74,16 +134,20 @@ export function CarteiraPage() {
       }
       return true;
     });
-    const sort = f('ordem') || 'sinais';
+    const col = columns.find((c) => c.key === sortKey);
     out.sort((a, b) => {
-      if (sort === 'nome') return a.name.localeCompare(b.name);
-      if (sort === 'nps') return (a.nps?.average ?? 99) - (b.nps?.average ?? 99) || a.name.localeCompare(b.name);
-      if (sort === 'ficha') return a.completeness.filled / (a.completeness.total || 1) - b.completeness.filled / (b.completeness.total || 1);
-      return b.signals_count - a.signals_count || RANK[b.health] - RANK[a.health] || a.name.localeCompare(b.name);
+      if (col) {
+        const r = compare(col.value(a), col.value(b), sortDir);
+        if (r) return r;
+      }
+      return b.signals_count - a.signals_count || RANK[b.health] - RANK[a.health] || a.name.localeCompare(b.name, 'pt-BR');
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list.data, params, indicators.data]);
+  }, [list.data, params, indicators.data, columns]);
+
+  /** Exporta todos os clientes filtrados (não só a página), na ordem do painel. */
+  const exportXlsx = useMutation({ mutationFn: () => api.download('/clients/export', { ids: rows.map((r) => r.id) }, 'carteira.xlsx') });
 
   if (list.isLoading || indicators.isLoading) return <Spinner />;
   if (list.error) return <ErrorBox error={list.error} />;
@@ -107,7 +171,7 @@ export function CarteiraPage() {
     { label: 'Fichas completas', value: `${pct}%`, color: pct >= 90 ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho' },
     { label: `NPS ${list.data!.nps_year} (carteira)`, value: pNps === null ? '—' : String(pNps), color: npsPortfolioColor(pNps) },
     { label: 'Pós-venda média', value: fmtScore(posAvg === null ? null : Math.round(posAvg * 10) / 10), color: posAvg === null ? 'neutro' : posAvg >= 9 ? 'verde' : posAvg >= 7 ? 'amarelo' : 'vermelho' },
-    { label: 'Risco alto', value: String(riskHigh), color: riskHigh ? 'vermelho' : 'verde' },
+    { label: 'Risco do negócio alto', value: String(riskHigh), color: riskHigh ? 'vermelho' : 'verde' },
     { label: 'No vermelho do radar', value: String(exitRed), color: exitRed ? 'vermelho' : 'verde' },
   ];
 
@@ -117,6 +181,20 @@ export function CarteiraPage() {
       params.toString(),
     );
     navigate(`/ficha/${c.id}`);
+  };
+
+  const perPage = PAGE_SIZES.includes(Number(f('por'))) ? Number(f('por')) : DEFAULT_PAGE_SIZE;
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  const page = Math.min(pages, Math.max(1, Number(f('pag')) || 1));
+  const pageRows = rows.slice((page - 1) * perPage, page * perPage);
+
+  const sortBy = (col: Column) => {
+    const p = new URLSearchParams(params);
+    const dir = col.key === sortKey ? (sortDir === 'asc' ? 'desc' : 'asc') : col.first;
+    p.set('ordem', col.key);
+    p.set('dir', dir);
+    p.delete('pag');
+    setParams(p, { replace: true });
   };
 
   const select = (k: string, label: string, options: [string, string][], wide = false) => (
@@ -184,12 +262,6 @@ export function CarteiraPage() {
             {optionInds.map((ind) =>
               select(`i${ind.id}`, ind.name, [['', 'Todos'], ['vazio', 'Não preenchido'], ...ind.options.filter((o) => o.active).map((o) => [String(o.id), o.label] as [string, string])]),
             )}
-            {select('ordem', 'Ordenar por', [
-              ['', 'Sinais de saída'],
-              ['nome', 'Nome'],
-              ['nps', 'NPS (menor primeiro)'],
-              ['ficha', 'Ficha menos completa'],
-            ])}
             <label className="flex items-center gap-2 pb-2 text-[15px]">
               <input type="checkbox" className="size-5" checked={!!f('inativos')} onChange={(e) => set('inativos', e.target.checked ? '1' : '')} />
               Incluir inativos
@@ -206,33 +278,58 @@ export function CarteiraPage() {
         <span className="chip c-azul">informativo</span>
         <span className="chip c-neutro">não preenchido</span>
         <span>· clique no cliente para abrir a ficha</span>
-        {[...params.keys()].length > 0 && (
-          <button className="btn-ghost ml-auto text-sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+        {[...params.keys()].some((k) => !VIEW_KEYS.includes(k)) && (
+          <button
+            className="btn-ghost ml-auto text-sm"
+            onClick={() => setParams(new URLSearchParams([...params].filter(([k]) => VIEW_KEYS.includes(k) && k !== 'pag')), { replace: true })}
+          >
             Limpar filtros
           </button>
         )}
       </div>
 
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <label className="flex items-center gap-2 text-sm text-muted">
+          Mostrar
+          <select className="input w-auto py-1.5" value={perPage} onChange={(e) => set('por', e.target.value === String(DEFAULT_PAGE_SIZE) ? '' : e.target.value)}>
+            {PAGE_SIZES.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          por página
+        </label>
+        <button className="btn-secondary" disabled={!rows.length || exportXlsx.isPending} onClick={() => exportXlsx.mutate()}>
+          <Download size={18} />
+          {exportXlsx.isPending ? 'Gerando…' : `Exportar Excel (${rows.length})`}
+        </button>
+      </div>
+      <ErrorBox error={exportXlsx.error} />
+
       <div className="card overflow-x-auto">
         <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-sm">
           <thead>
             <tr>
-              <th className="th">Cliente</th>
-              <th className="th">Saúde</th>
-              <th className="th">Sinais</th>
-              <th className="th">Empresas</th>
-              <th className="th">NPS</th>
-              <th className="th">Pós-venda</th>
-              {optionInds.map((i) => (
-                <th key={i.id} className="th">
-                  {i.name.replace('Retorno cliente → empresa', 'Retorno').replace('Risco do negócio', 'Risco').replace('Perfil do cliente', 'Perfil').replace('Reclamação recente', 'Recl.')}
-                </th>
-              ))}
-              <th className="th">Ficha</th>
+              {columns.map((col) => {
+                const on = col.key === sortKey;
+                const Icon = on ? (sortDir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+                return (
+                  <th key={col.key} className="th p-0" aria-sort={on ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined} title={col.title}>
+                    <button
+                      className={`flex w-full items-center gap-1 px-3 py-2.5 text-left whitespace-nowrap hover:text-ink ${on ? 'text-ink' : ''}`}
+                      onClick={() => sortBy(col)}
+                    >
+                      {col.label}
+                      <Icon size={14} className={on ? 'text-action' : 'opacity-40'} aria-hidden />
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
-            {rows.map((c) => {
+            {pageRows.map((c) => {
               const pct = c.completeness.total ? Math.round((c.completeness.filled / c.completeness.total) * 100) : 100;
               return (
                 <tr key={c.id} className="hover:bg-paper">
@@ -249,7 +346,7 @@ export function CarteiraPage() {
                     </a>
                     {!c.active && <span className="ml-2 text-xs text-muted">inativo</span>}
                   </th>
-                  <td className={`td c-${c.health} font-semibold`}>{HEALTH_LABEL[c.health]}</td>
+                  <td className={`td whitespace-nowrap c-${c.health} font-semibold`}>{HEALTH_LABEL[c.health]}</td>
                   <td className={`td c-${c.signals_color} font-semibold`}>{c.signals_count}</td>
                   <td className="td whitespace-nowrap">{c.companies.map((co) => co.code).join(' · ') || '—'}</td>
                   <td className={`td c-${c.nps?.color ?? 'neutro'} font-semibold`}>{fmtScore(c.nps?.average)}</td>
@@ -268,7 +365,7 @@ export function CarteiraPage() {
             })}
             {!rows.length && (
               <tr>
-                <td className="td py-8 text-center text-muted" colSpan={8 + optionInds.length}>
+                <td className="td py-8 text-center text-muted" colSpan={columns.length}>
                   Nenhum cliente com esses filtros.
                 </td>
               </tr>
@@ -276,14 +373,30 @@ export function CarteiraPage() {
           </tbody>
         </table>
       </div>
-      <p className="text-sm text-muted">
-        {rows.length} de {active.length} clientes ativos.{' '}
+      <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
+        <span>
+          {rows.length ? `${(page - 1) * perPage + 1}–${Math.min(page * perPage, rows.length)} de ${rows.length}` : '0'} clientes
+          {rows.length !== active.length ? ` (filtrados de ${active.length} ativos)` : ''}
+        </span>
+        {pages > 1 && (
+          <span className="flex items-center gap-1">
+            <button className="btn-secondary px-3 py-1" disabled={page <= 1} onClick={() => set('pag', String(page - 1))}>
+              Anterior
+            </button>
+            <span className="px-2">
+              Página {page} de {pages}
+            </span>
+            <button className="btn-secondary px-3 py-1" disabled={page >= pages} onClick={() => set('pag', String(page + 1))}>
+              Próxima
+            </button>
+          </span>
+        )}
         {user?.role !== 'colaborador' && (
-          <Link to="/importar" className="text-action">
+          <Link to="/importar" className="ml-auto text-action">
             Importar pesquisas
           </Link>
         )}
-      </p>
+      </div>
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { HttpError, badRequest, idParam, notFound } from '../lib/http.js';
 import { normalizeName } from '../lib/names.js';
 import { buildSummaries, loadIndicators, portfolioNps } from '../lib/summary.js';
 import { nowIso, todayLocal } from '../lib/time.js';
+import { carteiraWorkbook } from '../lib/export.js';
 import { bool, optionalId, optionalText, requiredText, sentOnly } from '../lib/validation.js';
 
 export function logChange(
@@ -49,6 +50,17 @@ export function clientsRouter(db: DB) {
     }).y;
     const npsYear = lastNpsYear ?? year;
     res.json({ nps_year: npsYear, portfolio_nps: portfolioNps(db, npsYear), clients: buildSummaries(db) });
+  });
+
+  /** Exporta a carteira em Excel, com os clientes na ordem do painel (ids filtrados e ordenados no front). */
+  r.post('/export', async (req, res) => {
+    const { ids } = z.object({ ids: z.array(z.number().int().positive()).max(10000) }).parse(req.body);
+    const byId = new Map(buildSummaries(db, ids).map((c) => [c.id, c]));
+    const ordered = ids.map((id) => byId.get(id)).filter((c) => c !== undefined);
+    const buffer = await carteiraWorkbook(ordered, loadIndicators(db), `${req.protocol}://${req.get('host')}`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="carteira-${todayLocal()}.xlsx"`);
+    res.send(buffer);
   });
 
   /** Link do PAM: /cliente/<código PAM> → id da ficha. */
