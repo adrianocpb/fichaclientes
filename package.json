@@ -2,7 +2,7 @@
   "name": "fichaclientes",
   "private": true,
   "version": "0.1.0",
-  "description": "Ficha do cliente: indicadores, termômetros e radar de saída de cada cliente",
+  "description": "Cliente 360: indicadores, termômetros e radar de saída de cada cliente",
   "workspaces": [
     "server",
     "client"

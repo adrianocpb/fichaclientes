@@ -1,4 +1,4 @@
-# Ficha do cliente: imagem única (API Express + front React compilado).
+# Cliente 360: imagem única (API Express + front React compilado).
 FROM node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

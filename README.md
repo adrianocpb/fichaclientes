@@ -1,4 +1,4 @@
-# Ficha do cliente
+# Cliente 360
 
 Portal com a ficha de cada cliente: satisfação (NPS e pós-venda, importados da planilha de pesquisas), radar de saída e termômetros preenchidos pela equipe. Também mostra uma carteira com mapa de calor e filtros.
 
@@ -86,7 +86,7 @@ npm run typecheck
 ## Deploy (Fly.io)
 
 ```bash
-fly apps create fichaclientes
+fly apps create clientes360
 ```
 
 ```bash
@@ -103,6 +103,18 @@ fly deploy
 
 - O banco fica em `/data/app.db`, com backup diário em `/data/backups` (mantém os últimos 7).
 - Em produção, o servidor não sobe sem `ADMIN_PASSWORD` enquanto não houver um administrador.
+
+### Domínio próprio (depois)
+
+O sistema começa em `https://clientes360.fly.dev`. Para passar a `clientes360.rcmais.com`:
+
+```bash
+fly certs add clientes360.rcmais.com
+```
+
+1. No DNS do `rcmais.com`, crie os registros que esse comando indicar (em geral um CNAME `clientes360` → `clientes360.fly.dev`).
+2. Confira com `fly certs show clientes360.rcmais.com` até o certificado ficar pronto.
+3. Só então exporte a carteira em Excel **acessando pelo domínio novo**: os links das fichas saem com o endereço usado no acesso. São esses links que vão para o PAM.
 
 ## Dados
 

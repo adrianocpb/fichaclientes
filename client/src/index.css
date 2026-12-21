@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 /*
- * Ficha do cliente. Lógica de cores (mesma dos wireframes):
+ * Cliente 360. Lógica de cores (mesma dos wireframes):
  *  verde = bom · amarelo = atenção · vermelho = agir · azul = informativo · neutro = sem cor / vazio.
  * Fundo claro com texto escuro da mesma cor (contraste ≥ 4.5:1). Cabeçalho branco com a marca RC+, ações em azul.
  */

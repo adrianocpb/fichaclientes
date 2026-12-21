@@ -1,8 +1,8 @@
-# Ficha do cliente no Fly.io. Antes do primeiro deploy:
-#   fly apps create fichaclientes
+# Cliente 360 no Fly.io. Antes do primeiro deploy:
+#   fly apps create clientes360
 #   fly volumes create data --region gru --size 1
 #   fly secrets set ADMIN_EMAIL=... ADMIN_PASSWORD=...
-app = "fichaclientes"
+app = "clientes360"
 primary_region = "gru"
 
 [build]
