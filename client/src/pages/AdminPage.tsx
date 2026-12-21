@@ -524,21 +524,26 @@ function IndicatorModal({ indicator, onClose }: { indicator: Indicator | null; o
 }
 
 function OptionsEditor({ indicator, onChange }: { indicator: Indicator; onChange: () => void }) {
-  const [draft, setDraft] = useState({ label: '', description: '', color: 'azul' as Color });
+  const empty = { label: '', interpretation: '', description: '', color: 'azul' as Color };
+  const [draft, setDraft] = useState(empty);
   const add = useMutation({
-    mutationFn: () => api.post(`/catalog/indicators/${indicator.id}/options`, { ...draft, description: draft.description || null }),
+    mutationFn: () =>
+      api.post(`/catalog/indicators/${indicator.id}/options`, { ...draft, interpretation: draft.interpretation || null, description: draft.description || null }),
     onSuccess: () => {
-      setDraft({ label: '', description: '', color: 'azul' });
+      setDraft(empty);
       onChange();
     },
   });
   return (
     <div className="mt-6 border-t border-line pt-5">
       <h3 className="font-semibold">Opções</h3>
-      <p className="mb-3 text-[13px] text-muted">A cor diz o que a opção significa: verde bom, amarelo atenção, vermelho risco, azul só informa.</p>
+      <p className="mb-3 text-[13px] text-muted">
+        A cor diz o que a opção significa: verde bom, amarelo atenção, vermelho risco, azul só informa. A interpretação aparece no resumo da ficha, depois do
+        valor (ex.: "Risco do negócio: Alto — o cliente demanda atenção…").
+      </p>
       <div className="flex flex-col gap-3">
         {indicator.options.map((o) => (
-          <OptionRow key={o.id} option={o} onChange={onChange} />
+          <OptionRow key={o.id} option={o} indicatorName={indicator.name} onChange={onChange} />
         ))}
       </div>
       <div className="mt-4 grid gap-2 rounded-lg bg-paper p-3 sm:grid-cols-[1fr_160px_auto]">
@@ -547,9 +552,16 @@ function OptionsEditor({ indicator, onChange }: { indicator: Indicator; onChange
         <button className="btn-secondary" disabled={!draft.label.trim() || add.isPending} onClick={() => add.mutate()}>
           Adicionar
         </button>
+        <input
+          className="input sm:col-span-3"
+          placeholder="Interpretação no resumo (o que isso quer dizer para o atendimento)"
+          maxLength={300}
+          value={draft.interpretation}
+          onChange={(e) => setDraft({ ...draft, interpretation: e.target.value })}
+        />
         <textarea
           className="input min-h-14 sm:col-span-3"
-          placeholder="Como atender este perfil (opcional)"
+          placeholder="Como atender (opcional, aparece em destaque na ficha)"
           value={draft.description}
           onChange={(e) => setDraft({ ...draft, description: e.target.value })}
         />
@@ -559,11 +571,22 @@ function OptionsEditor({ indicator, onChange }: { indicator: Indicator; onChange
   );
 }
 
-function OptionRow({ option, onChange }: { option: Option; onChange: () => void }) {
-  const [form, setForm] = useState({ label: option.label, description: option.description ?? '', color: option.color, active: !!option.active });
-  useEffect(() => setForm({ label: option.label, description: option.description ?? '', color: option.color, active: !!option.active }), [option]);
-  const dirty = form.label !== option.label || form.description !== (option.description ?? '') || form.color !== option.color || form.active !== !!option.active;
-  const save = useMutation({ mutationFn: () => api.put(`/catalog/options/${option.id}`, { ...form, description: form.description || null }), onSuccess: onChange });
+function OptionRow({ option, indicatorName, onChange }: { option: Option; indicatorName: string; onChange: () => void }) {
+  const fromOption = () => ({
+    label: option.label,
+    interpretation: option.interpretation ?? '',
+    description: option.description ?? '',
+    color: option.color,
+    active: !!option.active,
+  });
+  const [form, setForm] = useState(fromOption);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setForm(fromOption()), [option]);
+  const dirty = JSON.stringify(form) !== JSON.stringify(fromOption());
+  const save = useMutation({
+    mutationFn: () => api.put(`/catalog/options/${option.id}`, { ...form, interpretation: form.interpretation || null, description: form.description || null }),
+    onSuccess: onChange,
+  });
   return (
     <div className={`grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-[1fr_160px_auto_auto] ${form.active ? '' : 'opacity-60'}`}>
       <input className="input" aria-label="Nome da opção" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
@@ -574,13 +597,22 @@ function OptionRow({ option, onChange }: { option: Option; onChange: () => void 
       <button className="btn-secondary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
         Salvar
       </button>
-      <textarea
-        className="input min-h-14 sm:col-span-4"
-        aria-label="Descrição"
-        placeholder="Como atender (opcional)"
-        value={form.description}
-        onChange={(e) => setForm({ ...form, description: e.target.value })}
-      />
+      <label className="sm:col-span-4">
+        <span className="label">
+          Interpretação no resumo: "{indicatorName}: {form.label} — …"
+        </span>
+        <input
+          className="input"
+          maxLength={300}
+          placeholder="O que isso quer dizer para o atendimento"
+          value={form.interpretation}
+          onChange={(e) => setForm({ ...form, interpretation: e.target.value })}
+        />
+      </label>
+      <label className="sm:col-span-4">
+        <span className="label">Como atender (opcional, aparece em destaque na ficha)</span>
+        <textarea className="input min-h-14" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+      </label>
       <div className="sm:col-span-4">
         <ErrorBox error={save.error} />
       </div>
@@ -605,6 +637,7 @@ function ColorSelect({ value, onChange }: { value: Color; onChange: (c: Color) =
 interface SignalDef {
   id: number;
   label: string;
+  interpretation: string | null;
   position: number;
   active: number;
 }
@@ -658,16 +691,29 @@ function RadarTab() {
 
 function SignalRowEdit({ signal, onChange }: { signal: SignalDef; onChange: () => void }) {
   const [label, setLabel] = useState(signal.label);
-  const save = useMutation({ mutationFn: (body: Partial<{ label: string; active: boolean }>) => api.put(`/catalog/signals/${signal.id}`, body), onSuccess: onChange });
+  const [meaning, setMeaning] = useState(signal.interpretation ?? '');
+  const dirty = label !== signal.label || meaning !== (signal.interpretation ?? '');
+  const save = useMutation({
+    mutationFn: (body: Partial<{ label: string; interpretation: string | null; active: boolean }>) => api.put(`/catalog/signals/${signal.id}`, body),
+    onSuccess: onChange,
+  });
   return (
-    <div className={`flex items-center gap-2 ${signal.active ? '' : 'opacity-60'}`}>
+    <div className={`grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-[1fr_auto_auto] ${signal.active ? '' : 'opacity-60'}`}>
       <input className="input" aria-label="Sinal" value={label} onChange={(e) => setLabel(e.target.value)} />
-      <button className="btn-secondary" disabled={label === signal.label || !label.trim() || save.isPending} onClick={() => save.mutate({ label })}>
+      <button className="btn-secondary" disabled={!dirty || !label.trim() || save.isPending} onClick={() => save.mutate({ label, interpretation: meaning || null })}>
         Salvar
       </button>
       <label className="flex items-center gap-1.5 text-sm whitespace-nowrap">
         <input type="checkbox" className="size-4" checked={!!signal.active} onChange={(e) => save.mutate({ active: e.target.checked })} /> Ativo
       </label>
+      <input
+        className="input sm:col-span-3"
+        aria-label={`Interpretação de ${signal.label}`}
+        placeholder="Interpretação no resumo (o que esse sinal costuma indicar)"
+        maxLength={300}
+        value={meaning}
+        onChange={(e) => setMeaning(e.target.value)}
+      />
     </div>
   );
 }

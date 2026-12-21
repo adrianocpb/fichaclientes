@@ -58,6 +58,7 @@ export function catalogRouter(db: DB) {
   const optionSchema = z.object({
     label: requiredText(80),
     description: optionalText(2000),
+    interpretation: optionalText(300),
     color: z.enum(COLORS).default('azul'),
     position: z.number().int().optional(),
     active: bool.default(true),
@@ -70,10 +71,11 @@ export function catalogRouter(db: DB) {
     if (ind.kind === 'text') throw badRequest('Indicador de texto livre não tem opções.');
     const d = optionSchema.parse(req.body);
     const pos = d.position ?? ind.options.length + 1;
-    db.prepare('INSERT INTO indicator_options (indicator_id, label, description, color, position, active) VALUES (?, ?, ?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO indicator_options (indicator_id, label, description, interpretation, color, position, active) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
       id,
       d.label,
       d.description,
+      d.interpretation,
       d.color,
       pos,
       d.active,
@@ -92,12 +94,12 @@ export function catalogRouter(db: DB) {
     res.json(loadIndicators(db).find((i) => i.id === opt.indicator_id));
   });
 
-  const signalSchema = z.object({ label: requiredText(200), position: z.number().int().optional(), active: bool.default(true) });
+  const signalSchema = z.object({ label: requiredText(200), interpretation: optionalText(300), position: z.number().int().optional(), active: bool.default(true) });
 
   r.post('/signals', requireAdmin, (req, res) => {
     const d = signalSchema.parse(req.body);
     const pos = d.position ?? ((db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM signals').get() as { p: number }).p);
-    const id = db.prepare('INSERT INTO signals (label, position, active) VALUES (?, ?, ?)').run(d.label, pos, d.active).lastInsertRowid;
+    const id = db.prepare('INSERT INTO signals (label, interpretation, position, active) VALUES (?, ?, ?, ?)').run(d.label, d.interpretation, pos, d.active).lastInsertRowid;
     res.status(201).json(db.prepare('SELECT * FROM signals WHERE id = ?').get(id));
   });
 

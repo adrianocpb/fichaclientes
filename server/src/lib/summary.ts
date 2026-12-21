@@ -21,6 +21,8 @@ export interface OptionDef {
   indicator_id: number;
   label: string;
   description: string | null;
+  /** Interpretação curta usada no resumo da ficha. */
+  interpretation: string | null;
   color: Color;
   position: number;
   active: number;

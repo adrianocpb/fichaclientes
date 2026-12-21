@@ -84,7 +84,7 @@ export function clientsRouter(db: DB) {
       .all(id);
     const signals = db
       .prepare(
-        `SELECT s.id, s.label, cs.note, cs.marked_at, u.name AS marked_by_name, CASE WHEN cs.signal_id IS NULL THEN 0 ELSE 1 END AS marked
+        `SELECT s.id, s.label, s.interpretation, cs.note, cs.marked_at, u.name AS marked_by_name, CASE WHEN cs.signal_id IS NULL THEN 0 ELSE 1 END AS marked
            FROM signals s
            LEFT JOIN client_signals cs ON cs.signal_id = s.id AND cs.client_id = ?
            LEFT JOIN users u ON u.id = cs.marked_by

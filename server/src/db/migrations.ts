@@ -199,4 +199,12 @@ UPDATE indicators SET in_health = 0,
 UPDATE indicator_options SET color = 'azul' WHERE indicator_id IN (SELECT id FROM indicators WHERE key = 'atendimento');
 `,
   },
+  {
+    // Interpretação curta de cada opção e de cada sinal, usada no resumo da ficha.
+    id: '003_interpretacoes',
+    sql: `
+ALTER TABLE indicator_options ADD COLUMN interpretation TEXT;
+ALTER TABLE signals ADD COLUMN interpretation TEXT;
+`,
+  },
 ];

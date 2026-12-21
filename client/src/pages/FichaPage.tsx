@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Chip, ErrorBox, Modal, SignalBar, Spinner } from '../components/ui';
 import { api, type ClientDetail, type Indicator, type Settings, type SignalRow } from '../lib/api';
 import { fmtDate, fmtDateTime, fmtScore, HEALTH_LABEL, NPS_LABEL } from '../lib/format';
+import { buildResumo, type ResumoItem } from '../lib/resumo';
 
 function useSavedList() {
   try {
@@ -46,7 +47,6 @@ export function FichaPage() {
   const guides = c.indicators
     .map((i) => ({ ind: i, opt: i.options.find((o) => o.id === c.values[String(i.id)]?.option_id) }))
     .filter((g) => g.opt?.description);
-  const termometros = c.indicators.filter((i) => i.key !== 'segmento' || true);
 
   return (
     <div className="flex flex-col gap-4">
@@ -101,6 +101,8 @@ export function FichaPage() {
           {c.completeness.missing.length > 0 && <span className="text-[13px] text-muted">Falta: {c.completeness.missing.join(', ')}</span>}
         </div>
       </section>
+
+      <ResumoCard c={c} />
 
       <h2 className="mt-2 text-xl font-bold">
         Satisfação <span className="text-[13px] font-normal text-muted">vem da importação da planilha, não é editável</span>
@@ -232,7 +234,7 @@ export function FichaPage() {
         Termômetros <span className="text-[13px] font-normal text-muted">preenchidos pela equipe{c.can_edit ? ' · clique em Editar' : ''}</span>
       </h2>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-4">
-        {termometros.map((ind) => {
+        {c.indicators.map((ind) => {
           const v = c.values[String(ind.id)];
           const filled = ind.kind === 'text' ? !!v?.text : !!v?.option_id;
           return (
@@ -493,5 +495,52 @@ function UnmarkModal({ client, signal, onClose, onDone }: { client: ClientDetail
         <ErrorBox error={save.error} />
       </div>
     </Modal>
+  );
+}
+
+/** Resumo em texto, montado a partir do que está preenchido na ficha, com a interpretação de cada ponto. */
+function ResumoCard({ c }: { c: ClientDetail }) {
+  const r = buildResumo(c);
+  const item = (it: ResumoItem, i: number) => (
+    <li key={i} className={`t-${it.color === 'neutro' ? 'neutro' : it.color} marker:text-current`}>
+      <span className="text-ink">
+        <strong className="font-semibold">{it.head}</strong>
+        {it.meaning && <> — {it.meaning}</>}
+        {it.note && <span className="text-muted"> Registro: {it.note}</span>}
+      </span>
+    </li>
+  );
+  const block = (title: string, items: ResumoItem[], cls: string) =>
+    items.length > 0 && (
+      <div className="flex flex-col gap-1.5">
+        <h3 className={`text-[13px] font-semibold tracking-wide uppercase ${cls}`}>{title}</h3>
+        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[15px] leading-snug">{items.map(item)}</ul>
+      </div>
+    );
+  return (
+    <section className="card flex flex-col gap-4 p-5" aria-labelledby="resumo-titulo">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 id="resumo-titulo" className="text-xl font-bold">
+          Resumo
+        </h2>
+        <span className="text-[13px] text-muted">gerado a partir do que está preenchido na ficha</span>
+      </div>
+      <div className="flex flex-col gap-1">
+        <p className={`text-[17px] font-semibold t-${c.health === 'neutro' ? 'neutro' : c.health}`}>{r.lead}</p>
+        <p className="text-[15px]">
+          <strong className="font-semibold">Próximo passo:</strong> {r.next}
+        </p>
+      </div>
+      {block('Pontos de atenção', r.atencao, 't-vermelho')}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-x-8 gap-y-4">
+        {block('Vai bem', r.bem, 't-verde')}
+        {block('Como é o cliente', r.perfil, 't-azul')}
+      </div>
+      {r.faltam.length > 0 && (
+        <p className="text-sm text-muted">
+          Falta preencher: {r.faltam.join(', ')}. O resumo fica mais completo com a ficha preenchida.
+        </p>
+      )}
+    </section>
   );
 }

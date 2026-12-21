@@ -128,3 +128,18 @@ describe('carteira', () => {
     expect(link.hyperlink).toMatch(new RegExp(`/ficha/${list[2].id}$`));
   });
 });
+
+describe('interpretações do resumo', () => {
+  it('opções e sinais padrão já vêm com interpretação, e o admin pode editar', async () => {
+    const { agent } = await setup();
+    const inds = (await agent.get('/api/catalog/indicators').expect(200)).body as { key: string; options: { id: number; label: string; interpretation: string | null }[] }[];
+    const alto = inds.find((i) => i.key === 'risco')!.options.find((o) => o.label === 'Alto')!;
+    expect(alto.interpretation).toMatch(/natureza do negócio/);
+    const sol = (await agent.get('/api/clients/by-code/10432').expect(200)).body;
+    const ficha = (await agent.get(`/api/clients/${sol.id}`).expect(200)).body;
+    expect(ficha.signals.every((s: { interpretation: string | null }) => !!s.interpretation)).toBe(true);
+    await agent.put(`/api/catalog/options/${alto.id}`).send({ interpretation: 'Texto do admin.' }).expect(200);
+    const again = (await agent.get('/api/catalog/indicators').expect(200)).body as typeof inds;
+    expect(again.find((i) => i.key === 'risco')!.options.find((o) => o.id === alto.id)!.interpretation).toBe('Texto do admin.');
+  });
+});

@@ -70,6 +70,7 @@ export interface Option {
   indicator_id: number;
   label: string;
   description: string | null;
+  interpretation: string | null;
   color: Color;
   position: number;
   active: number;
@@ -156,6 +157,7 @@ export interface ResponseRow {
 export interface SignalRow {
   id: number;
   label: string;
+  interpretation: string | null;
   note: string | null;
   marked_at: string | null;
   marked_by_name: string | null;
