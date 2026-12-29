@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Chip, ErrorBox, Field, Modal, Spinner } from '../components/ui';
+import { Chip, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from '../components/ui';
 import { api, type ClientList, type ClientSummary, type Color, type Company, type Indicator, type Option, type Role, type Settings } from '../lib/api';
 import { COLOR_LABEL, fmtDateTime, ROLE_LABEL } from '../lib/format';
 
@@ -20,21 +20,9 @@ export function AdminPage() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('aba') as Tab) || 'clientes';
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-[32px] leading-tight font-bold">Administração</h1>
-      <div className="flex flex-wrap gap-1 border-b border-line" role="tablist">
-        {TABS.map(([key, label]) => (
-          <button
-            key={key}
-            role="tab"
-            aria-selected={tab === key}
-            className={`-mb-px border-b-[3px] px-4 py-2.5 text-[15px] font-semibold ${tab === key ? 'border-action text-action' : 'border-transparent text-muted hover:text-ink'}`}
-            onClick={() => setParams({ aba: key })}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Administração" subtitle="Cadastros de clientes e usuários, termômetros, radar de saída e empresas do grupo." />
+      <Tabs items={TABS.map(([key, label]) => ({ key, label }))} current={tab} onChange={(key) => setParams({ aba: key })} />
       {tab === 'clientes' && <ClientsTab />}
       {tab === 'usuarios' && <UsersTab />}
       {tab === 'termometros' && <IndicatorsTab />}
@@ -64,7 +52,7 @@ function ClientsTab() {
   // Mantém o modal com os dados mais novos depois de salvar razões sociais.
   const current = editing && editing !== 'new' ? (list.data?.clients.find((c) => c.id === editing.id) ?? editing) : editing;
   return (
-    <section className="card p-4">
+    <section className="card p-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <input className="input max-w-sm" placeholder="Buscar por nome, razão social ou código PAM" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn-primary" onClick={() => setEditing('new')}>
@@ -257,7 +245,7 @@ function UsersTab() {
   const users = useQuery({ queryKey: ['users', 'admin'], queryFn: () => api.get<UserRow[]>('/users') });
   if (users.isLoading) return <Spinner />;
   return (
-    <section className="card p-4">
+    <section className="card p-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
           Administrador: tudo. Gestor: preenche as fichas e importa pesquisas. Colaborador: preenche as fichas (termômetros e radar).
@@ -371,7 +359,7 @@ function IndicatorsTab() {
   if (indicators.isLoading) return <Spinner />;
   const current = editing && editing !== 'new' ? (indicators.data!.find((i) => i.id === editing.id) ?? editing) : editing;
   return (
-    <section className="card p-4">
+    <section className="card p-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">Novos termômetros aparecem em todas as fichas. O tipo não muda depois de criado; opções em uso são desativadas, nunca apagadas.</p>
         <button className="btn-primary" onClick={() => setEditing('new')}>
@@ -546,7 +534,7 @@ function OptionsEditor({ indicator, onChange }: { indicator: Indicator; onChange
           <OptionRow key={o.id} option={o} indicatorName={indicator.name} onChange={onChange} />
         ))}
       </div>
-      <div className="mt-4 grid gap-2 rounded-lg bg-paper p-3 sm:grid-cols-[1fr_160px_auto]">
+      <div className="mt-4 grid gap-2 rounded-md bg-paper p-3 sm:grid-cols-[1fr_160px_auto]">
         <input className="input" placeholder="Nova opção" value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />
         <ColorSelect value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
         <button className="btn-secondary" disabled={!draft.label.trim() || add.isPending} onClick={() => add.mutate()}>
@@ -588,7 +576,7 @@ function OptionRow({ option, indicatorName, onChange }: { option: Option; indica
     onSuccess: onChange,
   });
   return (
-    <div className={`grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-[1fr_160px_auto_auto] ${form.active ? '' : 'opacity-60'}`}>
+    <div className={`grid gap-2 rounded-md border border-line p-3 sm:grid-cols-[1fr_160px_auto_auto] ${form.active ? '' : 'opacity-60'}`}>
       <input className="input" aria-label="Nome da opção" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
       <ColorSelect value={form.color} onChange={(color) => setForm({ ...form, color })} />
       <label className="flex items-center gap-2 text-sm">
@@ -662,8 +650,8 @@ function RadarTab() {
   if (signals.isLoading || settings.isLoading) return <Spinner />;
   return (
     <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-      <section className="card p-4">
-        <h2 className="text-lg font-bold">Sinais do radar de saída</h2>
+      <section className="card p-6">
+        <h2 className="h-card">Sinais do radar de saída</h2>
         <p className="mb-3 text-sm text-muted">Sinal desativado some das fichas, mas o que já foi marcado continua no histórico.</p>
         <div className="flex flex-col gap-2">
           {signals.data!.map((s) => (
@@ -698,7 +686,7 @@ function SignalRowEdit({ signal, onChange }: { signal: SignalDef; onChange: () =
     onSuccess: onChange,
   });
   return (
-    <div className={`grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-[1fr_auto_auto] ${signal.active ? '' : 'opacity-60'}`}>
+    <div className={`grid gap-2 rounded-md border border-line p-3 sm:grid-cols-[1fr_auto_auto] ${signal.active ? '' : 'opacity-60'}`}>
       <input className="input" aria-label="Sinal" value={label} onChange={(e) => setLabel(e.target.value)} />
       <button className="btn-secondary" disabled={!dirty || !label.trim() || save.isPending} onClick={() => save.mutate({ label, interpretation: meaning || null })}>
         Salvar
@@ -735,8 +723,8 @@ function ThresholdsForm({ settings }: { settings: Settings }) {
   const g = Number(form.score_green_min);
   const a = Number(form.score_amber_min);
   return (
-    <section className="card flex flex-col gap-4 p-4">
-      <h2 className="text-lg font-bold">Limites das cores</h2>
+    <section className="card flex flex-col gap-4 p-6">
+      <h2 className="h-card">Limites das cores</h2>
       <div>
         <h3 className="mb-2 font-semibold">Notas (NPS e pós-venda, 0 a 10)</h3>
         <div className="flex flex-col gap-2 text-[15px]">
@@ -782,7 +770,7 @@ function CompaniesTab() {
   const companies = useCompanies();
   if (companies.isLoading) return <Spinner />;
   return (
-    <section className="card p-4">
+    <section className="card p-6">
       <p className="mb-3 text-sm text-muted">
         As palavras-chave ligam uma pesquisa à empresa pelo nome da pesquisa na planilha (separe por |). Ex.: "Pesquisa Anual - RUI CADETE" contém RUI CADETE.
       </p>

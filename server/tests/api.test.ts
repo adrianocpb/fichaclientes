@@ -143,3 +143,33 @@ describe('interpretações do resumo', () => {
     expect(again.find((i) => i.key === 'risco')!.options.find((o) => o.id === alto.id)!.interpretation).toBe('Texto do admin.');
   });
 });
+
+describe('particularidades', () => {
+  it('qualquer perfil preenche o checklist, sem campo de senha, e vai para o histórico', async () => {
+    const { agent, as } = await setup();
+    const carla = await as('carla@demo.com');
+    const tech = await byName(agent, 'TechNorte Software');
+    const vazio = (await carla.get(`/api/clients/${tech.id}/particularidades`).expect(200)).body;
+    expect(vazio.sections.length).toBeGreaterThan(4);
+    expect(vazio.answers).toEqual({});
+    // Nenhum item pede senha: acessos guardam só login + onde a senha está.
+    expect(JSON.stringify(vazio.sections)).not.toMatch(/"label":"Senha/);
+
+    await carla.put(`/api/clients/${tech.id}/particularidades/regime`).send({ value: 'Lucro Presumido' }).expect(200);
+    await carla.put(`/api/clients/${tech.id}/particularidades/regime`).send({ value: 'Inventado' }).expect(400);
+    await carla.put(`/api/clients/${tech.id}/particularidades/pgdas`).send({ not_applicable: true, value: 'ignorado' }).expect(200);
+    await carla.put(`/api/clients/${tech.id}/particularidades/nao-existe`).send({ value: 'x' }).expect(404);
+
+    const cheio = (await agent.get(`/api/clients/${tech.id}/particularidades`).expect(200)).body;
+    expect(cheio.answers.regime).toMatchObject({ value: 'Lucro Presumido', updated_by_name: 'Carla Mendes' });
+    expect(cheio.answers.pgdas).toMatchObject({ value: null, not_applicable: true });
+
+    // Apagar a resposta remove o item.
+    await carla.put(`/api/clients/${tech.id}/particularidades/regime`).send({ value: '' }).expect(200);
+    expect((await agent.get(`/api/clients/${tech.id}/particularidades`)).body.answers.regime).toBeUndefined();
+
+    const log = (await agent.get(`/api/clients/${tech.id}`)).body.log as { field: string; to_value: string | null }[];
+    expect(log.map((l) => l.field)).toContain('Particularidades › Regime tributário');
+    expect(log.find((l) => l.field.includes('PGDAS'))?.to_value).toBe('Não se aplica');
+  });
+});

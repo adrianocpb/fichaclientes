@@ -202,8 +202,35 @@ export function seedDemo(db: DB) {
       const at = `2026-${String(9 + i).padStart(2, '0')}-${String(5 + ci).padStart(2, '0')}T15:00:00`;
       respIns.run(posSurvey, id, alias, normalizeName(alias), `Contato ${i + 1}`, at, at, 2026, score, score >= 9 ? 'Atendimento atencioso e proativo.' : 'Processos dependem de uma pessoa só.');
     });
+    if (ci === 0) {
+      const ins = db.prepare(
+        'INSERT INTO client_particularities (client_id, item_key, value, note, not_applicable, updated_by, updated_by_name, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      for (const [key, value, note, na] of DEMO_PARTICULARITIES) ins.run(id, key, value, note, na ? 1 : 0, userId.get(c.autor), c.autor, now);
+    }
   });
 }
+
+/** Particularidades fictícias do primeiro cliente da demonstração. */
+const DEMO_PARTICULARITIES: [string, string | null, string | null, boolean?][] = [
+  ['regime', 'Lucro Real', null],
+  ['tipo_societario', 'S.A.', null],
+  ['contatos_cliente', 'Marina (controller) e Paulo (financeiro), pelos contatos cadastrados no PAM.', null],
+  ['canal_preferido', 'Prefere e-mail para documentos e WhatsApp só para urgências. Não ligar antes das 10h.', null],
+  ['ecac', 'Procuração eletrônica', 'Procuração ativa até 03/2027'],
+  ['pgdas', null, null, true],
+  ['sefaz', 'SP · login da matriz', 'Cofre de senhas › Sol Nascente'],
+  ['certificado', 'A1 da matriz', 'Vence em 15/02/2027'],
+  ['beneficios', 'Sim', 'PAT'],
+  ['retencoes', 'Sim', 'Retém ISS e CSRF de prestadores.'],
+  ['emissao_notas', 'Sistema específico', 'ERP próprio, integrado por arquivo XML.'],
+  ['processos', 'Não', null],
+  ['datas_importantes', 'Alvará da filial vence em março. Licença ambiental renova em julho.', null],
+  ['escrituracao_contabil', 'Mensal', null],
+  ['prazo_documentos', 'Até o dia 5 do mês seguinte', null],
+  ['funcionarios', '84', null],
+  ['folha', 'Mensal', 'Adiantamento no dia 20.'],
+];
 
 // `npm run seed`: recria o banco local com os dados de demonstração.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

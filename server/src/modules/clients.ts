@@ -7,6 +7,7 @@ import { normalizeName } from '../lib/names.js';
 import { buildSummaries, loadIndicators, portfolioNps } from '../lib/summary.js';
 import { nowIso, todayLocal } from '../lib/time.js';
 import { carteiraWorkbook } from '../lib/export.js';
+import { CHECKLIST, CHECKLIST_ITEMS } from '../lib/particularidades.js';
 import { bool, optionalId, optionalText, requiredText, sentOnly } from '../lib/validation.js';
 
 export function logChange(
@@ -101,6 +102,57 @@ export function clientsRouter(db: DB) {
       // Todos os perfis preenchem termômetros e radar (quem atende cada cliente está no PAM).
       can_edit: true,
     });
+  });
+
+  // ---------- Particularidades (checklist) ----------
+
+  interface ParticularityRow {
+    item_key: string;
+    value: string | null;
+    note: string | null;
+    not_applicable: number;
+    updated_by_name: string | null;
+    updated_at: string;
+  }
+
+  r.get('/:id/particularidades', (req, res) => {
+    const client = clientRow(db, idParam(req));
+    const rows = db
+      .prepare('SELECT item_key, value, note, not_applicable, updated_by_name, updated_at FROM client_particularities WHERE client_id = ?')
+      .all(client.id) as unknown as ParticularityRow[];
+    const answers = Object.fromEntries(rows.filter((row) => CHECKLIST_ITEMS.has(row.item_key)).map((row) => [row.item_key, { ...row, not_applicable: !!row.not_applicable }]));
+    res.json({ sections: CHECKLIST, answers });
+  });
+
+  r.put('/:id/particularidades/:key', (req, res) => {
+    const client = clientRow(db, idParam(req));
+    const item = CHECKLIST_ITEMS.get(String(req.params.key));
+    if (!item) throw notFound('Item do checklist');
+    const body = z
+      .object({ value: optionalText(4000), note: optionalText(500), not_applicable: bool.optional() })
+      .parse(req.body);
+    if (item.kind === 'opcao' && body.value && !item.options?.includes(body.value)) throw badRequest('Opção inválida.');
+    const prev = db.prepare('SELECT value, note, not_applicable FROM client_particularities WHERE client_id = ? AND item_key = ?').get(client.id, item.key) as
+      | { value: string | null; note: string | null; not_applicable: number }
+      | undefined;
+    const na = body.not_applicable ?? false;
+    const value = na ? null : body.value;
+    const note = na ? null : body.note;
+    const user = req.user;
+    if (!value && !note && !na) {
+      db.prepare('DELETE FROM client_particularities WHERE client_id = ? AND item_key = ?').run(client.id, item.key);
+    } else {
+      db.prepare(
+        `INSERT INTO client_particularities (client_id, item_key, value, note, not_applicable, updated_by, updated_by_name, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (client_id, item_key) DO UPDATE SET value = excluded.value, note = excluded.note, not_applicable = excluded.not_applicable,
+           updated_by = excluded.updated_by, updated_by_name = excluded.updated_by_name, updated_at = excluded.updated_at`,
+      ).run(client.id, item.key, value, note, na ? 1 : 0, user?.id ?? null, user?.name ?? null, nowIso());
+    }
+    const show = (v: { value: string | null; note: string | null; not_applicable: number } | undefined) =>
+      !v ? null : v.not_applicable ? 'Não se aplica' : [v.value, v.note].filter(Boolean).join(' · ') || null;
+    logChange(db, user, client.id, `Particularidades › ${item.label}`, show(prev), show({ value, note, not_applicable: na ? 1 : 0 }));
+    res.json({ ok: true });
   });
 
   // ---------- Termômetros e radar (equipe) ----------

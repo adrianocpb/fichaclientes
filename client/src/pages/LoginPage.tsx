@@ -15,13 +15,13 @@ export function LoginPage() {
   const fromPam = location.pathname.startsWith('/cliente/');
 
   return (
-    <div className="flex min-h-full flex-col">
-      <div className="border-b border-line bg-white px-[max(3vw,16px)] py-3">
-        <Brand />
-      </div>
-      <div className="flex flex-1 items-start justify-center px-4 py-12 sm:items-center">
+    <div className="flex min-h-full flex-col items-center justify-center px-4 py-12">
+      <div className="w-full max-w-[420px]">
+        <div className="mb-6 flex justify-center">
+          <Brand />
+        </div>
         <form
-          className="card flex w-full max-w-[420px] flex-col gap-4 p-8"
+          className="card flex flex-col gap-5 p-8"
           onSubmit={async (e) => {
             e.preventDefault();
             setBusy(true);
@@ -35,26 +35,30 @@ export function LoginPage() {
             }
           }}
         >
-          <h1 className="text-[32px] leading-tight font-bold">Entrar</h1>
-          {fromPam && <p className="text-[15px] text-muted">Depois de entrar, a ficha do cliente aberta no PAM aparece direto.</p>}
-          <label className="flex flex-col gap-1.5">
-            <span className="label mb-0">E-mail da empresa</span>
-            <input className="input h-11" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <div>
+            <h1 className="h-page">Boas-vindas</h1>
+            <p className="sub mt-1 text-[15px] leading-[22px]">
+              {fromPam ? 'Entre para abrir a ficha do cliente que você clicou no PAM.' : 'Entre com o seu e-mail da empresa.'}
+            </p>
+          </div>
+          <label className="block">
+            <span className="label">E-mail</span>
+            <input className="input" type="email" autoComplete="username" placeholder="nome@rcmais.com" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
           </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="label mb-0">Senha</span>
-            <input className="input h-11" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <label className="block">
+            <span className="label">Senha</span>
+            <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </label>
           <label className="flex items-center gap-2 text-[15px]">
-            <input type="checkbox" className="size-5" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            Manter conectado por 24 h neste computador
+            <input type="checkbox" className="size-[18px] accent-[#0e0e0e]" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Manter conectado por 24 h
           </label>
-          {error && <div className="rounded-md c-vermelho px-3 py-2 text-sm">{error}</div>}
-          <button className="btn-primary h-12 text-base" disabled={busy}>
+          {error && <div className="rounded-md c-vermelho px-3 py-2 text-[13px]">{error}</div>}
+          <button type="submit" className="btn-primary w-full" disabled={busy}>
             {busy ? 'Entrando…' : 'Entrar'}
           </button>
-          <p className="text-sm text-muted">Esqueceu a senha ou não tem acesso? Fale com o administrador.</p>
         </form>
+        <p className="sub mt-4 text-center">Esqueceu a senha ou não tem acesso? Fale com o administrador.</p>
       </div>
     </div>
   );

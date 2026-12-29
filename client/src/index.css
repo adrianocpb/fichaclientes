@@ -1,54 +1,87 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/public-sans';
 
 /*
- * Cliente 360. Lógica de cores (mesma dos wireframes):
- *  verde = bom · amarelo = atenção · vermelho = agir · azul = informativo · neutro = sem cor / vazio.
- * Fundo claro com texto escuro da mesma cor (contraste ≥ 4.5:1). Cabeçalho branco com a marca RC+, ações em azul.
+ * Cliente 360, no padrão visual "RC+ apps" (design system dos sistemas internos RC+):
+ * papel RC+ no fundo, cards brancos com sombra leve e sem borda, preto RC+ como cor de ação,
+ * Public Sans com títulos em peso 500 (nada acima de 600), raio de 6px e controles de 38px.
+ *
+ * Lógica de cores do cliente: verde = bom · amarelo = atenção · vermelho = agir ·
+ * azul (info) = só informa · neutro = vazio. Sempre fundo claro + texto escuro do mesmo tom
+ * (contraste ≥ 4.5:1), e nunca a cor sozinha: vai junto com palavra ou número.
  */
 @theme {
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
-  --color-ink: #17202a;
-  --color-muted: #56606b;
-  --color-line: #d5dbe1;
-  --color-line-2: #c3cad2;
-  --color-paper: #f4f6f8;
-  --color-action: #1f5fd1;
-  --color-action-dark: #16469c;
+  --font-sans: 'Public Sans Variable', 'Public Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  --color-ink: #0e0e0e; /* text-heading */
+  --color-body: #2e2e2c; /* text-body */
+  --color-muted: #5c5c58; /* text-muted */
+  --color-line: #e3e3de; /* divisórias dentro dos cards */
+  --color-line-2: #d6d6d0; /* border */
+  --color-input: #8a8a85; /* borda de input (≥ 3:1 sobre branco) */
+  --color-paper: #eff0eb; /* bg-body: papel RC+ */
+  --color-hover: #f4f4f1; /* surface-hover sobre branco */
+  --color-action: #0e0e0e; /* primary: preto RC+ */
+  --color-action-dark: #2e2e2c; /* primary-hover */
+  --color-on-action: #eff0eb;
+  --color-success: #28c76f;
+  --color-warning: #ff9f43;
+  --color-danger: #ff4c51;
+  --color-info: #00bad1;
+  --shadow-card: 0 2px 6px 0 rgba(14, 14, 14, 0.08);
+  --shadow-pop: 0 4px 18px 0 rgba(14, 14, 14, 0.12);
+  --shadow-action: 0 2px 6px 0 rgba(14, 14, 14, 0.24);
 }
 
 html, body, #root { height: 100%; }
-body { @apply bg-paper text-ink antialiased; }
+body { @apply bg-paper text-[15px] leading-[22px] text-body antialiased; }
 
-@utility card { @apply rounded-[10px] border border-line bg-white; }
+/* Escala tipográfica do RC+ apps */
+@utility h-page { @apply text-2xl leading-[38px] font-medium tracking-[-0.01em] text-ink; } /* h4: título de página */
+@utility h-card { @apply text-lg leading-7 font-medium text-ink; } /* h5: título de card */
+@utility h-item { @apply text-[15px] leading-[22px] font-medium text-ink; } /* h6: nome, título de item */
+@utility kpi { @apply text-[28px] leading-[42px] font-medium tracking-[-0.01em]; } /* h3: valor de KPI */
+@utility eyebrow { @apply text-[13px] leading-5 font-medium tracking-[0.2px] uppercase; }
+@utility sub { @apply text-[13px] leading-5 text-muted; } /* body-sm: subtítulo e apoio */
+
+@utility card { @apply rounded-md bg-white shadow-card; }
 @utility input {
-    @apply w-full rounded-md border border-line-2 bg-white px-3 py-2 text-[15px] text-ink placeholder:text-[#8a939c]
-      focus:border-action focus:ring-1 focus:ring-action focus:outline-none disabled:bg-paper disabled:text-muted;
+  @apply h-[38px] w-full rounded-md border border-input bg-white px-3 text-[15px] text-ink placeholder:text-[#8a8a85]
+    focus:border-action focus:outline-2 focus:outline-offset-2 focus:outline-action disabled:border-line-2 disabled:bg-paper disabled:text-muted;
 }
-@utility label { @apply mb-1 block text-[13px] text-muted; }
+@utility label { @apply mb-1 block text-[13px] leading-5 font-medium text-body; }
 @utility btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-4 py-2 text-[15px] font-medium whitespace-nowrap transition
-      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] items-center justify-center gap-2 rounded-md px-4 text-[15px] font-medium whitespace-nowrap transition
+    focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none;
 }
-@utility btn-primary { @apply btn bg-action text-white hover:bg-action-dark; }
-@utility btn-secondary { @apply btn border border-line-2 bg-white text-ink hover:bg-paper; }
-@utility btn-ghost { @apply btn px-2 text-action hover:bg-[#e5edfb]; }
-@utility chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap; }
-@utility th { @apply border-b border-line px-3 py-2.5 text-left text-[13px] font-semibold whitespace-nowrap text-muted; }
-@utility td { @apply border-b border-[#e6eaee] px-3 py-2.5 align-middle text-sm; }
+@utility btn-primary { @apply btn bg-action text-on-action shadow-action hover:bg-action-dark; }
+@utility btn-secondary { @apply btn border border-line-2 bg-white text-ink hover:bg-hover; }
+@utility btn-ghost { @apply btn h-auto min-h-[30px] px-2 text-ink underline-offset-2 hover:bg-hover hover:underline; }
+@utility chip { @apply inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-[13px] leading-5 font-medium whitespace-nowrap; }
+@utility th { @apply border-b border-line px-4 py-3 text-left text-[13px] leading-5 font-medium tracking-[0.2px] whitespace-nowrap text-muted uppercase; }
+@utility td { @apply border-b border-line px-4 py-3 align-middle text-[15px]; }
 
-/* Cores semânticas (fora de camada, vencem as utilitárias): fundo claro + texto escuro. "-on" = opção selecionada (tom um pouco mais forte). */
-.c-verde { background: #e2f4e8; color: #136b34; }
-.c-amarelo { background: #fdf0d2; color: #6e4700; }
-.c-vermelho { background: #fde6e3; color: #9e1c13; }
-.c-azul { background: #e5edfb; color: #1d4396; }
-.c-neutro { background: #eef1f4; color: #56606b; }
-.on-verde { background: #d3efdc; color: #136b34; font-weight: 700; }
-.on-amarelo { background: #fbe6b4; color: #6e4700; font-weight: 700; }
-.on-vermelho { background: #fbd6d1; color: #9e1c13; font-weight: 700; }
-.on-azul { background: #e5edfb; color: #1d4396; font-weight: 700; }
-.on-neutro { background: #e6eaee; color: #17202a; font-weight: 700; }
-.t-verde { color: #136b34; }
-.t-amarelo { color: #6e4700; }
-.t-vermelho { color: #9e1c13; }
-.t-azul { color: #1d4396; }
-.t-neutro { color: #17202a; }
+textarea.input, select.input[multiple] { @apply h-auto py-2; }
+
+/* Cores do cliente (tons do RC+ apps em cor sólida, para valer sobre qualquer fundo).
+   Fora de camada: vencem as utilitárias. "on-" = opção selecionada, um tom mais forte. */
+.c-verde { background: #d9f5e5; color: #197b45; }
+.c-amarelo { background: #ffeedd; color: #995f28; }
+.c-vermelho { background: #ffe1e2; color: #ba373b; }
+.c-azul { background: #d6f5f8; color: #007584; }
+.c-neutro { background: #ececea; color: #5c5c58; }
+.on-verde { background: #c2eed5; color: #165f37; font-weight: 600; }
+.on-amarelo { background: #ffdfbf; color: #7d4d1f; font-weight: 600; }
+.on-vermelho { background: #ffcdcf; color: #9a2c30; font-weight: 600; }
+.on-azul { background: #bdeef3; color: #005e6a; font-weight: 600; }
+.on-neutro { background: #dcdcda; color: #0e0e0e; font-weight: 600; }
+.t-verde { color: #197b45; }
+.t-amarelo { color: #995f28; }
+.t-vermelho { color: #ba373b; }
+.t-azul { color: #007584; }
+.t-neutro { color: #0e0e0e; }
+/* Ponto/barra em cor cheia (sempre acompanhado de texto). */
+.dot-verde { background: #28c76f; }
+.dot-amarelo { background: #ff9f43; }
+.dot-vermelho { background: #ff4c51; }
+.dot-azul { background: #00bad1; }
+.dot-neutro { background: #b5b5b0; }

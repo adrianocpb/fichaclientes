@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Chip, ErrorBox, Modal, SignalBar, Spinner } from '../components/ui';
-import { api, type ClientDetail, type Indicator, type Settings, type SignalRow } from '../lib/api';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Lightbulb, Pencil, Users } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Card, Chip, CompanyTag, ErrorBox, Modal, PageHeader, SignalBar, Spinner, Tabs } from '../components/ui';
+import { api, type ClientDetail, type Indicator, type Particularidades, type Settings, type SignalRow } from '../lib/api';
+import { countParticularidades, ParticularidadesTab } from './Particularidades';
 import { fmtDate, fmtDateTime, fmtScore, HEALTH_LABEL, NPS_LABEL } from '../lib/format';
 import { buildResumo, type ResumoItem } from '../lib/resumo';
 
@@ -14,14 +16,19 @@ function useSavedList() {
   }
 }
 
+type Aba = 'ficha' | 'particularidades' | 'historico';
+
 export function FichaPage() {
   const id = Number(useParams().id);
   const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
   const q = useQuery({ queryKey: ['client', id], queryFn: () => api.get<ClientDetail>(`/clients/${id}`) });
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/catalog/settings') });
+  const parts = useQuery({ queryKey: ['particularidades', id], queryFn: () => api.get<Particularidades>(`/clients/${id}/particularidades`) });
   const [editing, setEditing] = useState<Indicator | null>(null);
   const [allResponses, setAllResponses] = useState(false);
   const saved = useSavedList();
+  const aba = (['ficha', 'particularidades', 'historico'].includes(params.get('aba') ?? '') ? params.get('aba') : 'ficha') as Aba;
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['client', id] });
     qc.invalidateQueries({ queryKey: ['clients'] });
@@ -35,6 +42,7 @@ export function FichaPage() {
   const next = pos >= 0 && pos < saved!.ids.length - 1 ? saved!.ids[pos + 1] : null;
   const back = `/${saved?.search ? `?${saved.search}` : ''}`;
   const pct = c.completeness.total ? Math.round((c.completeness.filled / c.completeness.total) * 100) : 100;
+  const pctColor = pct >= 100 ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho';
   const segment = c.indicators.find((i) => i.key === 'segmento');
   const segValue = segment ? c.values[String(segment.id)] : undefined;
   const nps = c.responses.filter((r) => r.kind === 'nps');
@@ -47,270 +55,353 @@ export function FichaPage() {
   const guides = c.indicators
     .map((i) => ({ ind: i, opt: i.options.find((o) => o.id === c.values[String(i.id)]?.option_id) }))
     .filter((g) => g.opt?.description);
+  const partsCount = parts.data ? countParticularidades(parts.data) : null;
+  const setAba = (a: string) => {
+    const p = new URLSearchParams(params);
+    if (a === 'ficha') p.delete('aba');
+    else p.set('aba', a);
+    setParams(p, { replace: true });
+  };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <Link to={back} className="text-action">
-          ← Voltar à carteira
-        </Link>
-        {pos >= 0 && (
-          <span className="ml-auto flex items-center gap-3">
-            {prev ? <Link to={`/ficha/${prev}`} className="text-action">‹ Anterior</Link> : <span className="text-muted">‹ Anterior</span>}
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        crumbs={[{ label: 'Carteira', to: back }, { label: 'Ficha do cliente' }]}
+        title={c.name}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span>
-              {pos + 1} de {saved!.ids.length}
+              PAM {c.pam_code ?? '—'}
+              {c.client_since ? ` · cliente desde ${c.client_since}` : ''}
             </span>
-            {next ? <Link to={`/ficha/${next}`} className="text-action">Próximo ›</Link> : <span className="text-muted">Próximo ›</span>}
+            <span className="flex flex-wrap gap-1.5">
+              {c.companies.map((co) => (
+                <CompanyTag key={co.id} code={co.code} name={co.name} />
+              ))}
+              {segValue?.label && <span className="chip c-neutro">{segValue.label}</span>}
+              {c.is_group ? <span className="chip c-neutro">Grupo · {c.aliases.length} razões sociais</span> : null}
+              {!c.active && <span className="chip c-neutro">Inativo</span>}
+            </span>
           </span>
-        )}
+        }
+        actions={
+          pos >= 0 && (
+            <span className="flex items-center gap-2 text-[13px] text-muted">
+              {pos + 1} de {saved!.ids.length}
+              <span className="flex gap-1">
+                {prev ? (
+                  <Link to={`/ficha/${prev}${aba !== 'ficha' ? `?aba=${aba}` : ''}`} className="btn-secondary h-[30px] px-2" aria-label="Cliente anterior">
+                    <ChevronLeft size={16} />
+                  </Link>
+                ) : (
+                  <button className="btn-secondary h-[30px] px-2" disabled aria-label="Cliente anterior">
+                    <ChevronLeft size={16} />
+                  </button>
+                )}
+                {next ? (
+                  <Link to={`/ficha/${next}${aba !== 'ficha' ? `?aba=${aba}` : ''}`} className="btn-secondary h-[30px] px-2" aria-label="Próximo cliente">
+                    <ChevronRight size={16} />
+                  </Link>
+                ) : (
+                  <button className="btn-secondary h-[30px] px-2" disabled aria-label="Próximo cliente">
+                    <ChevronRight size={16} />
+                  </button>
+                )}
+              </span>
+            </span>
+          )
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <Kpi label="Saúde do cliente">
+          <span className={`kpi t-${c.health}`}>{HEALTH_LABEL[c.health]}</span>
+        </Kpi>
+        <Kpi label="Radar de saída" hint={<SignalBar count={c.signals_count} total={c.signals.length} color={c.signals_color === 'neutro' ? 'verde' : c.signals_color} />}>
+          <span className={`kpi t-${c.signals_count ? c.signals_color : 'neutro'}`}>
+            {c.signals_count}
+            <span className="text-lg text-muted"> de {c.signals.length} sinais</span>
+          </span>
+        </Kpi>
+        <Kpi label={`NPS ${c.nps?.year ?? ''}`} hint={c.nps ? `${NPS_LABEL[c.nps.class]} · ${c.nps.count} ${c.nps.count === 1 ? 'resposta' : 'respostas'}` : 'sem resposta'}>
+          <span className={`kpi t-${c.nps?.color ?? 'neutro'}`}>{fmtScore(c.nps?.average)}</span>
+        </Kpi>
+        <Kpi label="Pós-venda" hint={c.pos_venda ? `última, em ${fmtDate(c.pos_venda.last_date)}` : 'sem resposta'}>
+          <span className={`kpi t-${c.pos_venda?.color ?? 'neutro'}`}>{fmtScore(c.pos_venda?.last_score)}</span>
+        </Kpi>
+        <Kpi
+          label="Ficha preenchida"
+          hint={
+            <span className="block h-1.5 overflow-hidden rounded-full bg-[#e3e3de]">
+              <span className={`block h-full rounded-full dot-${pctColor}`} style={{ width: `${pct}%` }} />
+            </span>
+          }
+        >
+          <span className={`kpi t-${pctColor}`}>
+            {pct}%<span className="text-lg text-muted"> · {c.completeness.filled} de {c.completeness.total}</span>
+          </span>
+        </Kpi>
       </div>
 
-      <section className="card flex flex-wrap items-start gap-x-8 gap-y-4 p-5">
-        <div className="flex min-w-[min(420px,100%)] flex-1 flex-col gap-2">
-          <h1 className="text-[32px] leading-tight font-bold">{c.name}</h1>
-          <div className="flex flex-wrap gap-2">
-            {c.is_group ? <Chip color="azul">Grupo · {c.aliases.length} razões sociais</Chip> : null}
-            {c.companies.map((co) => (
-              <Chip key={co.id} color="azul">
-                {co.name}
-              </Chip>
-            ))}
-            {segValue?.label && <Chip color="azul">{segValue.label}</Chip>}
-            {!c.active && <Chip color="neutro">Inativo</Chip>}
-          </div>
-          <p className="text-sm text-muted">
-            Código PAM {c.pam_code ?? '—'}
-            {c.client_since ? ` · Cliente desde ${c.client_since}` : ''}
-          </p>
-          {c.aliases.length > 1 && <p className="text-sm text-muted">Razões sociais: {c.aliases.map((a) => a.name).join('; ')}</p>}
-        </div>
-        <div className="flex w-full max-w-[300px] flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] text-muted">Saúde do cliente</span>
-            <Chip color={c.health}>{HEALTH_LABEL[c.health]}</Chip>
-          </div>
-          <a href="#radar" className={`text-sm font-semibold t-${c.signals_color}`}>
-            {c.signals_count} de {c.signals.length} sinais de saída marcados
-          </a>
-          <span className="mt-1 text-[13px] text-muted">
-            Ficha completa · {c.completeness.filled} de {c.completeness.total} campos
-          </span>
-          <div className="h-2.5 rounded-full bg-[#e6eaee]">
-            <div className={`h-2.5 rounded-full ${pct >= 100 ? 'bg-[#1f9d55]' : pct >= 60 ? 'bg-[#e0a100]' : 'bg-[#d92d20]'}`} style={{ width: `${pct}%` }} />
-          </div>
-          {c.completeness.missing.length > 0 && <span className="text-[13px] text-muted">Falta: {c.completeness.missing.join(', ')}</span>}
-        </div>
-      </section>
+      <Tabs
+        current={aba}
+        onChange={setAba}
+        items={[
+          { key: 'ficha', label: 'Ficha' },
+          {
+            key: 'particularidades',
+            label: (
+              <>
+                Particularidades
+                {partsCount && <span className="chip c-neutro font-normal">{partsCount.filled}/{partsCount.total}</span>}
+              </>
+            ),
+          },
+          {
+            key: 'historico',
+            label: (
+              <>
+                Histórico
+                {c.log.length > 0 && <span className="chip c-neutro font-normal">{c.log.length}</span>}
+              </>
+            ),
+          },
+        ]}
+      />
 
-      <ResumoCard c={c} />
+      {aba === 'particularidades' && (parts.data ? <ParticularidadesTab clientId={c.id} data={parts.data} /> : <Spinner />)}
 
-      <h2 className="mt-2 text-xl font-bold">
-        Satisfação <span className="text-[13px] font-normal text-muted">vem da importação da planilha, não é editável</span>
-      </h2>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-4">
-        <div className="card flex flex-col gap-3 p-4">
-          <span className="text-[13px] text-muted">NPS · pesquisa anual</span>
-          {c.nps ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className={`text-[44px] leading-none font-bold t-${c.nps.color}`}>{fmtScore(c.nps.average)}</span>
-              <Chip color={c.nps.color}>{NPS_LABEL[c.nps.class]}</Chip>
-              <span className="text-sm text-muted">
-                {c.nps.count} {c.nps.count === 1 ? 'resposta' : 'respostas'} em {c.nps.year}
-              </span>
-            </div>
-          ) : (
-            <p className="text-muted">Ainda sem resposta na pesquisa anual.</p>
-          )}
-          {npsYears.length > 0 && (
-            <table className="w-full border-separate border-spacing-0 text-sm">
-              <thead>
-                <tr>
-                  <th className="th">Ano</th>
-                  <th className="th">Média</th>
-                  <th className="th">Respostas</th>
-                  <th className="th">Pesquisa</th>
-                </tr>
-              </thead>
-              <tbody>
-                {npsYears.map((y) => {
-                  const rs = nps.filter((r) => r.year === y && r.score !== null);
-                  const avg = rs.length ? Math.round((rs.reduce((s, r) => s + r.score!, 0) / rs.length) * 10) / 10 : null;
-                  return (
-                    <tr key={y}>
-                      <td className="td">{y}</td>
-                      <td className="td">
-                        <Chip color={scoreColorOf(avg)}>{fmtScore(avg)}</Chip>
-                      </td>
-                      <td className="td">{rs.length}</td>
-                      <td className="td">{[...new Set(nps.filter((r) => r.year === y).map((r) => r.survey_name))].join('; ')}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-        <div className="card flex flex-col gap-3 p-4">
-          <span className="text-[13px] text-muted">Pós-venda · última resposta</span>
-          {c.pos_venda ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className={`text-[44px] leading-none font-bold t-${c.pos_venda.color}`}>{fmtScore(c.pos_venda.last_score)}</span>
-              <span className="text-sm text-muted">
-                {fmtDate(c.pos_venda.last_date)} · média {c.pos_venda.year}: {fmtScore(c.pos_venda.average)}
-              </span>
-            </div>
-          ) : (
-            <p className="text-muted">Ainda sem resposta de pós-venda.</p>
-          )}
-          {posV.length > 0 && (
-            <table className="w-full border-separate border-spacing-0 text-sm">
-              <thead>
-                <tr>
-                  <th className="th">Data</th>
-                  <th className="th">Nota</th>
-                  <th className="th">Comentário</th>
-                </tr>
-              </thead>
-              <tbody>
-                {posV.slice(0, 3).map((r) => (
-                  <tr key={r.id}>
-                    <td className="td whitespace-nowrap">
-                      {fmtDate(r.responded_at)}
-                      {r.company_code ? ` · ${r.company_code}` : ''}
-                    </td>
-                    <td className="td">
-                      <Chip color={scoreColorOf(r.score)}>{fmtScore(r.score)}</Chip>
-                    </td>
-                    <td className="td">{r.comment ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-      {c.responses.length > 0 && (
-        <div>
-          <button className="btn-ghost text-sm" onClick={() => setAllResponses(!allResponses)}>
-            {allResponses ? 'Esconder respostas' : `Ver todas as respostas (${c.responses.length})`}
-          </button>
-          {allResponses && (
-            <div className="card mt-2 overflow-x-auto">
-              <table className="w-full min-w-[720px] border-separate border-spacing-0 text-sm">
+      {aba === 'historico' && (
+        <Card title="Histórico de alterações" subtitle="Termômetros, radar, particularidades e cadastro: quem mudou, quando e por quê" bodyClassName="">
+          {c.log.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] border-separate border-spacing-0">
                 <thead>
-                  <tr>
-                    <th className="th">Data</th>
-                    <th className="th">Pesquisa</th>
-                    <th className="th">Razão social / quem respondeu</th>
-                    <th className="th">Nota</th>
-                    <th className="th">Comentário</th>
+                  <tr className="bg-[#f7f7f5]">
+                    <th className="th border-t">Quando</th>
+                    <th className="th border-t">Quem</th>
+                    <th className="th border-t">Campo</th>
+                    <th className="th border-t">De → para</th>
+                    <th className="th border-t">Motivo</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {c.responses.map((r) => (
-                    <tr key={r.id}>
-                      <td className="td whitespace-nowrap">{fmtDate(r.responded_at)}</td>
-                      <td className="td">{r.survey_name}</td>
+                  {c.log.map((l) => (
+                    <tr key={l.id}>
+                      <td className="td text-[13px] whitespace-nowrap text-muted">{fmtDateTime(l.created_at)}</td>
+                      <td className="td">{l.user_name ?? '—'}</td>
+                      <td className="td font-medium text-ink">{l.field}</td>
                       <td className="td">
-                        {r.respondent_company}
-                        {r.respondent_name ? ` · ${r.respondent_name}` : ''}
+                        <span className="text-muted line-through decoration-[#b5b5b0]">{l.from_value ?? '—'}</span> → {l.to_value ?? '—'}
                       </td>
-                      <td className="td">
-                        <Chip color={scoreColorOf(r.score)}>{fmtScore(r.score)}</Chip>
-                      </td>
-                      <td className="td">{r.comment ?? '—'}</td>
+                      <td className="td text-muted">{l.reason ?? ''}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          ) : (
+            <p className="px-6 pb-6 text-muted">Nenhuma alteração registrada ainda.</p>
           )}
-        </div>
+        </Card>
       )}
 
-      <Radar client={c} onChange={refresh} />
+      {aba === 'ficha' && (
+        <>
+          <ResumoCard c={c} />
 
-      <h2 className="mt-2 text-xl font-bold">
-        Termômetros <span className="text-[13px] font-normal text-muted">preenchidos pela equipe{c.can_edit ? ' · clique em Editar' : ''}</span>
-      </h2>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-4">
-        {c.indicators.map((ind) => {
-          const v = c.values[String(ind.id)];
-          const filled = ind.kind === 'text' ? !!v?.text : !!v?.option_id;
-          return (
-            <div key={ind.id} className={`card flex flex-col gap-2.5 p-4 ${filled ? '' : 'border-dashed'}`}>
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[13px] text-muted">{ind.name}</span>
-                {c.can_edit && (
-                  <button className="btn-ghost -my-1 py-1 text-sm" onClick={() => setEditing(ind)}>
-                    {filled ? 'Editar' : 'Preencher'}
-                  </button>
+          <Radar client={c} onChange={refresh} />
+
+          <section className="flex flex-col gap-4" aria-labelledby="termometros-titulo">
+            <div>
+              <h2 id="termometros-titulo" className="h-card">
+                Termômetros
+              </h2>
+              <p className="sub">Preenchidos pela equipe. Cada mudança vai para o histórico.</p>
+            </div>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-4">
+              {c.indicators.map((ind) => {
+                const v = c.values[String(ind.id)];
+                const filled = ind.kind === 'text' ? !!v?.text : !!v?.option_id;
+                return (
+                  <div key={ind.id} className="card flex flex-col gap-3 p-5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="h-item">{ind.name}</h3>
+                      {c.can_edit && (
+                        <button className="btn-ghost -my-1 -mr-2 text-[13px]" onClick={() => setEditing(ind)}>
+                          <Pencil size={14} />
+                          {filled ? 'Editar' : 'Preencher'}
+                        </button>
+                      )}
+                    </div>
+                    {ind.kind !== 'text' && (
+                      <div className="flex gap-1 rounded-md bg-paper p-1">
+                        {ind.options.map((o) => (
+                          <span
+                            key={o.id}
+                            className={`flex-1 rounded-[4px] px-1 py-1.5 text-center text-[13px] leading-5 ${v?.option_id === o.id ? `on-${o.color} shadow-card` : 'text-muted'}`}
+                          >
+                            {o.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {ind.kind === 'text' && <p>{v?.text ?? <span className="text-muted">{ind.help ?? 'Não preenchido'}</span>}</p>}
+                    {ind.kind === 'options_text' && v?.text && <p className="text-[13px]">{v.text}</p>}
+                    <span className="sub mt-auto">{filled ? `${v!.updated_by_name ?? '—'} · ${fmtDate(v!.updated_at)}` : 'Ainda não preenchido'}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {guides.map(({ ind, opt }) => (
+            <section key={ind.id} className="card flex gap-4 p-5">
+              <span className="flex size-[38px] shrink-0 items-center justify-center rounded-md c-azul" aria-hidden>
+                <Lightbulb size={20} strokeWidth={1.75} />
+              </span>
+              <div>
+                <h3 className="h-item">
+                  {ind.name}: como atender um cliente {opt!.label.toLowerCase()}
+                </h3>
+                <p className="mt-1">{opt!.description}</p>
+              </div>
+            </section>
+          ))}
+
+          <section className="flex flex-col gap-4" aria-labelledby="satisfacao-titulo">
+            <div>
+              <h2 id="satisfacao-titulo" className="h-card">
+                Satisfação
+              </h2>
+              <p className="sub">Vem da importação das pesquisas; não é editável aqui.</p>
+            </div>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-4">
+              <Card title="NPS por ano" subtitle="Pesquisa anual: média das respostas de cada ano" bodyClassName="">
+                {npsYears.length > 0 ? (
+                  <table className="w-full border-separate border-spacing-0">
+                    <thead>
+                      <tr className="bg-[#f7f7f5]">
+                        <th className="th border-t">Ano</th>
+                        <th className="th border-t">Média</th>
+                        <th className="th border-t">Respostas</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {npsYears.map((y) => {
+                        const rs = nps.filter((r) => r.year === y && r.score !== null);
+                        const avg = rs.length ? Math.round((rs.reduce((sum, r) => sum + r.score!, 0) / rs.length) * 10) / 10 : null;
+                        return (
+                          <tr key={y}>
+                            <td className="td font-medium text-ink">{y}</td>
+                            <td className="td">
+                              <Chip color={scoreColorOf(avg)}>{fmtScore(avg)}</Chip>
+                            </td>
+                            <td className="td">{rs.length}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="px-6 pb-6 text-muted">Ainda sem resposta na pesquisa anual.</p>
+                )}
+              </Card>
+              <Card title="Pós-venda" subtitle="Últimas respostas" bodyClassName="">
+                {posV.length > 0 ? (
+                  <table className="w-full border-separate border-spacing-0">
+                    <thead>
+                      <tr className="bg-[#f7f7f5]">
+                        <th className="th border-t">Data</th>
+                        <th className="th border-t">Nota</th>
+                        <th className="th border-t">Comentário</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {posV.slice(0, 3).map((r) => (
+                        <tr key={r.id}>
+                          <td className="td whitespace-nowrap">
+                            {fmtDate(r.responded_at)}
+                            {r.company_code && <span className="sub block">{r.company_code}</span>}
+                          </td>
+                          <td className="td">
+                            <Chip color={scoreColorOf(r.score)}>{fmtScore(r.score)}</Chip>
+                          </td>
+                          <td className="td">{r.comment ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="px-6 pb-6 text-muted">Ainda sem resposta de pós-venda.</p>
+                )}
+              </Card>
+            </div>
+            {c.responses.length > 0 && (
+              <div>
+                <button className="btn-ghost" onClick={() => setAllResponses(!allResponses)} aria-expanded={allResponses}>
+                  {allResponses ? 'Esconder respostas' : `Ver todas as respostas (${c.responses.length})`}
+                </button>
+                {allResponses && (
+                  <div className="card mt-2 overflow-x-auto">
+                    <table className="w-full min-w-[720px] border-separate border-spacing-0">
+                      <thead>
+                        <tr className="bg-[#f7f7f5]">
+                          <th className="th">Data</th>
+                          <th className="th">Pesquisa</th>
+                          <th className="th">Razão social / quem respondeu</th>
+                          <th className="th">Nota</th>
+                          <th className="th">Comentário</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {c.responses.map((r) => (
+                          <tr key={r.id}>
+                            <td className="td whitespace-nowrap">{fmtDate(r.responded_at)}</td>
+                            <td className="td">{r.survey_name}</td>
+                            <td className="td">
+                              {r.respondent_company}
+                              {r.respondent_name && <span className="sub block">{r.respondent_name}</span>}
+                            </td>
+                            <td className="td">
+                              <Chip color={scoreColorOf(r.score)}>{fmtScore(r.score)}</Chip>
+                            </td>
+                            <td className="td">{r.comment ?? '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
-              {ind.kind !== 'text' && (
-                <div className="flex overflow-hidden rounded-md border border-line-2">
-                  {ind.options.map((o, i) => (
-                    <span
-                      key={o.id}
-                      className={`flex-1 px-1 py-2 text-center text-[13px] ${i ? 'border-l border-line-2' : ''} ${v?.option_id === o.id ? `on-${o.color}` : 'text-muted'}`}
-                    >
-                      {o.label}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {ind.kind === 'text' && <p className="text-[15px]">{v?.text ?? <span className="text-muted">{ind.help ?? 'Não preenchido'}</span>}</p>}
-              {ind.kind === 'options_text' && v?.text && <p className="text-sm">{v.text}</p>}
-              <span className="text-[13px] text-muted">{filled ? `${v!.updated_by_name ?? '—'} · ${fmtDate(v!.updated_at)}` : 'Não preenchido'}</span>
-            </div>
-          );
-        })}
-      </div>
+            )}
+          </section>
 
-      {guides.map(({ ind, opt }) => (
-        <section key={ind.id} className="card c-azul border-[#c4d4f3] p-4">
-          <p className="text-[13px] font-semibold">
-            {ind.name}: como atender um cliente {opt!.label}
-          </p>
-          <p className="mt-1 text-[15px] leading-relaxed text-ink">{opt!.description}</p>
-        </section>
-      ))}
-
-      <section className="card flex flex-col gap-2 p-4">
-        <span className="text-[13px] text-muted">Histórico de alterações (termômetros, radar e cadastro)</span>
-        {c.log.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
-              <thead>
-                <tr>
-                  <th className="th">Quando</th>
-                  <th className="th">Quem</th>
-                  <th className="th">Campo</th>
-                  <th className="th">De → Para</th>
-                  <th className="th">Motivo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.log.map((l) => (
-                  <tr key={l.id}>
-                    <td className="td whitespace-nowrap">{fmtDateTime(l.created_at)}</td>
-                    <td className="td">{l.user_name ?? '—'}</td>
-                    <td className="td">{l.field}</td>
-                    <td className="td">
-                      {l.from_value ?? '—'} → {l.to_value ?? '—'}
-                    </td>
-                    <td className="td">{l.reason ?? ''}</td>
-                  </tr>
+          {c.aliases.length > 1 && (
+            <Card title="Razões sociais" subtitle="Nomes ligados a este cliente nas pesquisas e no PAM">
+              <ul className="flex flex-wrap gap-2">
+                {c.aliases.map((a) => (
+                  <li key={a.id} className="chip c-neutro font-normal">
+                    {a.name}
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-sm text-muted">Nenhuma alteração registrada ainda.</p>
-        )}
-      </section>
+              </ul>
+            </Card>
+          )}
+        </>
+      )}
 
       {editing && <EditIndicator client={c} indicator={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
+    </div>
+  );
+}
+
+function Kpi({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="card flex flex-col gap-1 px-5 py-4">
+      <span className="sub font-medium text-body">{label}</span>
+      <span className="whitespace-nowrap">{children}</span>
+      {hint && <span className="sub mt-auto">{hint}</span>}
     </div>
   );
 }
@@ -344,7 +435,7 @@ function EditIndicator({ client, indicator, onClose, onSaved }: { client: Client
       }
     >
       <div className="flex flex-col gap-3">
-        <p className="text-[15px] text-muted">
+        <p className="sub text-[15px]">
           {client.name}
           {current ? ` · atual: ${[current.label, current.text].filter(Boolean).join(' · ') || '—'} (${current.updated_by_name ?? '—'}, ${fmtDate(current.updated_at)})` : ' · ainda não preenchido'}
         </p>
@@ -352,28 +443,28 @@ function EditIndicator({ client, indicator, onClose, onSaved }: { client: Client
           indicator.options.map((o) => (
             <label
               key={o.id}
-              className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-[15px] ${optionId === o.id ? `on-${o.color} border-2 border-current` : 'border-line'}`}
+              className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 ${optionId === o.id ? `on-${o.color} border-current` : 'border-line-2 hover:bg-hover'}`}
             >
-              <input type="radio" name="opt" className="mt-0.5 size-5" checked={optionId === o.id} onChange={() => setOptionId(o.id)} />
+              <input type="radio" name="opt" className="mt-0.5 size-[18px] accent-[#0e0e0e]" checked={optionId === o.id} onChange={() => setOptionId(o.id)} />
               <span>
                 <strong>{o.label}</strong>
-                {o.description && <span className="mt-1 block text-sm font-normal text-ink">{o.description}</span>}
+                {o.description && <span className="mt-0.5 block text-[13px] font-normal text-body">{o.description}</span>}
               </span>
             </label>
           ))}
         {indicator.kind !== 'text' && optionId && (
-          <button className="btn-ghost self-start text-sm" onClick={() => setOptionId(null)}>
+          <button className="btn-ghost self-start text-[13px]" onClick={() => setOptionId(null)}>
             Limpar escolha
           </button>
         )}
         {indicator.kind !== 'options' && (
-          <label className="flex flex-col gap-1">
-            <span className="label mb-0">{indicator.help ?? 'Texto'}</span>
+          <label className="block">
+            <span className="label">{indicator.help ?? 'Texto'}</span>
             <textarea className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
           </label>
         )}
-        <label className="flex flex-col gap-1">
-          <span className="label mb-0">Por que mudou? (opcional, vai para o histórico)</span>
+        <label className="block">
+          <span className="label">Por que mudou? (opcional, vai para o histórico)</span>
           <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>
         <ErrorBox error={save.error} />
@@ -385,29 +476,24 @@ function EditIndicator({ client, indicator, onClose, onSaved }: { client: Client
 function Radar({ client, onChange }: { client: ClientDetail; onChange: () => void }) {
   const [unmark, setUnmark] = useState<SignalRow | null>(null);
   return (
-    <section id="radar" className="card flex flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold">
-          Radar de saída <span className="text-[13px] font-normal text-muted">sinais de que o cliente pode estar pensando em sair</span>
-        </h2>
-        <span className="flex items-center gap-2.5">
-          <SignalBar count={client.signals_count} total={client.signals.length} />
-          <Chip color={client.signals_color}>
-            {client.signals_count} {client.signals_count === 1 ? 'sinal' : 'sinais'} · {HEALTH_LABEL[client.signals_color].toLowerCase()}
-          </Chip>
+    <Card
+      id="radar"
+      title="Radar de saída"
+      subtitle="Sinais de que o cliente pode estar pensando em sair. Marque e registre o que foi observado."
+      bodyClassName=""
+      actions={
+        <span className={`chip c-${client.signals_color}`}>
+          {client.signals_count} {client.signals_count === 1 ? 'sinal' : 'sinais'} · {HEALTH_LABEL[client.signals_color].toLowerCase()}
         </span>
-      </div>
-      <div className="hidden grid-cols-[28px_minmax(0,1.2fr)_minmax(0,1.6fr)_minmax(0,0.8fr)] gap-3 px-3 text-[13px] text-muted md:grid">
-        <span />
-        <span>Sinal</span>
-        <span>Observação</span>
-        <span>Marcado por</span>
-      </div>
-      {client.signals.map((s) => (
-        <SignalLine key={s.id} client={client} signal={s} onChange={onChange} onUnmark={() => setUnmark(s)} />
-      ))}
+      }
+    >
+      <ul className="border-t border-line">
+        {client.signals.map((s) => (
+          <SignalLine key={s.id} client={client} signal={s} onChange={onChange} onUnmark={() => setUnmark(s)} />
+        ))}
+      </ul>
       {unmark && <UnmarkModal client={client} signal={unmark} onClose={() => setUnmark(null)} onDone={onChange} />}
-    </section>
+    </Card>
   );
 }
 
@@ -421,39 +507,43 @@ function SignalLine({ client, signal, onChange, onUnmark }: { client: ClientDeta
   const marked = !!signal.marked;
   const dirty = marked && note !== (signal.note ?? '');
   return (
-    <div className={`grid grid-cols-[28px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2.5 md:grid-cols-[28px_minmax(0,1.2fr)_minmax(0,1.6fr)_minmax(0,0.8fr)] ${marked ? 'c-vermelho border-[#f5c2bc]' : 'border-[#e6eaee]'}`}>
+    <li
+      className={`grid grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-line px-6 py-3 last:border-b-0 md:grid-cols-[24px_minmax(0,1.1fr)_minmax(0,1.6fr)_150px] ${
+        marked ? 'bg-[#fff5f5]' : ''
+      }`}
+    >
       <input
         type="checkbox"
-        className="size-5"
+        className="size-[18px] accent-[#ba373b]"
         aria-label={signal.label}
         checked={marked}
         disabled={!client.can_edit || save.isPending}
         onChange={() => (marked ? onUnmark() : save.mutate({ marked: true, note }))}
       />
-      <span className={`text-[15px] ${marked ? 'font-semibold' : 'text-ink'}`}>{signal.label}</span>
+      <span className={marked ? 'font-medium t-vermelho' : 'text-ink'}>{signal.label}</span>
       <span className="col-start-2 flex gap-2 md:col-start-auto">
         <input
-          className="input py-1.5"
+          className="input h-[34px] text-[14px]"
           aria-label={`Observação: ${signal.label}`}
-          placeholder="Observação"
+          placeholder={marked ? 'O que foi observado?' : 'Observação (marque o sinal para salvar)'}
           value={note}
           disabled={!client.can_edit}
           onChange={(e) => setNote(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && marked && dirty && save.mutate({ marked: true, note })}
         />
         {dirty && (
-          <button className="btn-primary px-3 py-1.5 text-sm" onClick={() => save.mutate({ marked: true, note })}>
+          <button className="btn-primary h-[34px] px-3 text-[13px]" onClick={() => save.mutate({ marked: true, note })}>
             Salvar
           </button>
         )}
       </span>
-      <span className="col-start-2 text-[13px] text-muted md:col-start-auto">{marked ? `${signal.marked_by_name ?? '—'} · ${fmtDate(signal.marked_at)}` : '—'}</span>
+      <span className="sub col-start-2 md:col-start-auto md:text-right">{marked ? `${signal.marked_by_name ?? '—'} · ${fmtDate(signal.marked_at)}` : ''}</span>
       {save.error && (
         <div className="col-span-full">
           <ErrorBox error={save.error} />
         </div>
       )}
-    </div>
+    </li>
   );
 }
 
@@ -488,8 +578,8 @@ function UnmarkModal({ client, signal, onClose, onDone }: { client: ClientDetail
           <strong>{signal.label}</strong>
           {signal.note ? ` · ${signal.note}` : ''}
         </p>
-        <label className="flex flex-col gap-1">
-          <span className="label mb-0">Motivo (obrigatório, fica no histórico)</span>
+        <label className="block">
+          <span className="label">Motivo (obrigatório, fica no histórico)</span>
           <input className="input" autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: resolvido na reunião de 10/12" />
         </label>
         <ErrorBox error={save.error} />
@@ -502,45 +592,41 @@ function UnmarkModal({ client, signal, onClose, onDone }: { client: ClientDetail
 function ResumoCard({ c }: { c: ClientDetail }) {
   const r = buildResumo(c);
   const item = (it: ResumoItem, i: number) => (
-    <li key={i} className={`t-${it.color === 'neutro' ? 'neutro' : it.color} marker:text-current`}>
-      <span className="text-ink">
-        <strong className="font-semibold">{it.head}</strong>
+    <li key={i} className="flex gap-2.5">
+      <span className={`mt-[8px] size-1.5 shrink-0 rounded-full dot-${it.color}`} aria-hidden />
+      <span>
+        <span className="font-medium text-ink">{it.head}</span>
         {it.meaning && <> — {it.meaning}</>}
-        {it.note && <span className="text-muted"> Registro: {it.note}</span>}
+        {it.note && <span className="sub block">Registro: {it.note}</span>}
       </span>
     </li>
   );
-  const block = (title: string, items: ResumoItem[], cls: string) =>
+  const block = (title: string, icon: ReactNode, items: ResumoItem[]) =>
     items.length > 0 && (
-      <div className="flex flex-col gap-1.5">
-        <h3 className={`text-[13px] font-semibold tracking-wide uppercase ${cls}`}>{title}</h3>
-        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[15px] leading-snug">{items.map(item)}</ul>
+      <div className="flex flex-col gap-2.5">
+        <h3 className="eyebrow flex items-center gap-2 text-muted">
+          {icon}
+          {title}
+        </h3>
+        <ul className="flex flex-col gap-2">{items.map(item)}</ul>
       </div>
     );
   return (
-    <section className="card flex flex-col gap-4 p-5" aria-labelledby="resumo-titulo">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 id="resumo-titulo" className="text-xl font-bold">
-          Resumo
-        </h2>
-        <span className="text-[13px] text-muted">gerado a partir do que está preenchido na ficha</span>
+    <Card title="Resumo" subtitle="Leitura automática do que está preenchido na ficha">
+      <div className="flex flex-col gap-6">
+        <div className={`rounded-md px-5 py-4 c-${c.health}`}>
+          <p className="text-[17px] leading-6 font-medium">{r.lead}</p>
+          <p className="mt-1 text-ink">
+            <span className="font-medium">Próximo passo:</span> {r.next}
+          </p>
+        </div>
+        {block('Pontos de atenção', <AlertTriangle size={16} className="t-vermelho" />, r.atencao)}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-x-10 gap-y-6">
+          {block('Vai bem', <CheckCircle2 size={16} className="t-verde" />, r.bem)}
+          {block('Como é o cliente', <Users size={16} className="t-azul" />, r.perfil)}
+        </div>
+        {r.faltam.length > 0 && <p className="sub border-t border-line pt-4">Falta preencher: {r.faltam.join(', ')}. O resumo fica mais completo com a ficha preenchida.</p>}
       </div>
-      <div className="flex flex-col gap-1">
-        <p className={`text-[17px] font-semibold t-${c.health === 'neutro' ? 'neutro' : c.health}`}>{r.lead}</p>
-        <p className="text-[15px]">
-          <strong className="font-semibold">Próximo passo:</strong> {r.next}
-        </p>
-      </div>
-      {block('Pontos de atenção', r.atencao, 't-vermelho')}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-x-8 gap-y-4">
-        {block('Vai bem', r.bem, 't-verde')}
-        {block('Como é o cliente', r.perfil, 't-azul')}
-      </div>
-      {r.faltam.length > 0 && (
-        <p className="text-sm text-muted">
-          Falta preencher: {r.faltam.join(', ')}. O resumo fica mais completo com a ficha preenchida.
-        </p>
-      )}
-    </section>
+    </Card>
   );
 }

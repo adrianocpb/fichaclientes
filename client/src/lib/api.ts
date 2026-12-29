@@ -188,3 +188,30 @@ export interface Settings {
   signals_amber: string;
   signals_red: string;
 }
+
+// ---------- Particularidades (checklist) ----------
+export type ChecklistKind = 'texto' | 'longo' | 'opcao' | 'acesso';
+export interface ChecklistItem {
+  key: string;
+  label: string;
+  kind: ChecklistKind;
+  options?: string[];
+  hint?: string;
+}
+export interface ChecklistSection {
+  key: string;
+  title: string;
+  description?: string;
+  items: ChecklistItem[];
+}
+export interface ChecklistAnswer {
+  value: string | null;
+  note: string | null;
+  not_applicable: boolean;
+  updated_by_name: string | null;
+  updated_at: string;
+}
+export interface Particularidades {
+  sections: ChecklistSection[];
+  answers: Record<string, ChecklistAnswer>;
+}

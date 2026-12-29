@@ -207,4 +207,22 @@ ALTER TABLE indicator_options ADD COLUMN interpretation TEXT;
 ALTER TABLE signals ADD COLUMN interpretation TEXT;
 `,
   },
+  {
+    // Checklist de particularidades do cliente (o modelo fica em lib/particularidades.ts).
+    // Acessos guardam o login (value) e onde a senha está guardada (note): senha não entra aqui.
+    id: '004_particularidades',
+    sql: `
+CREATE TABLE client_particularities (
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  item_key TEXT NOT NULL,
+  value TEXT,
+  note TEXT,
+  not_applicable INTEGER NOT NULL DEFAULT 0,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by_name TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (client_id, item_key)
+);
+`,
+  },
 ];

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ErrorBox } from '../components/ui';
+import { ErrorBox, PageHeader } from '../components/ui';
 import { api, type ClientList, type Company } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 
@@ -44,10 +44,10 @@ const STATUS: Record<Preview['names'][number]['status'], [string, string]> = {
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <section className="card flex flex-col gap-3 p-5">
+    <section className="card flex flex-col gap-4 p-6">
       <div className="flex items-center gap-2.5">
-        <span className="flex size-7 flex-none items-center justify-center rounded-full bg-action text-sm font-bold text-white">{n}</span>
-        <h2 className="text-lg font-bold">{title}</h2>
+        <span className="flex size-7 flex-none items-center justify-center rounded-full bg-action text-[13px] font-semibold text-on-action">{n}</span>
+        <h2 className="h-card">{title}</h2>
       </div>
       {children}
     </section>
@@ -106,8 +106,8 @@ export function ImportPage() {
   const allClients = (clients.data?.clients ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <div className="flex max-w-[1100px] flex-col gap-4">
-      <h1 className="text-[32px] leading-tight font-bold">Importar planilha de pesquisas</h1>
+    <div className="flex max-w-[1100px] flex-col gap-6">
+      <PageHeader title="Importar pesquisas" subtitle="Carregue a planilha de respostas (NPS e pós-venda), confira os nomes e importe. Respostas repetidas são ignoradas." />
 
       {result && (
         <div className="card c-verde flex flex-wrap items-center justify-between gap-3 p-4 text-[15px]">
@@ -116,14 +116,14 @@ export function ImportPage() {
             {result.clients_created ? ` · ${result.clients_created} clientes criados` : ''}
             {result.names_linked ? ` · ${result.names_linked} razões sociais ligadas` : ''}
           </span>
-          <Link to="/" className="font-semibold text-[#136b34] underline">
+          <Link to="/" className="font-medium underline">
             Ver carteira
           </Link>
         </div>
       )}
 
       <Step n={1} title="Arquivo">
-        <label className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-dashed border-line-2 p-5 hover:bg-paper">
+        <label className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-md border-2 border-dashed border-line-2 p-5 hover:bg-paper">
           <span className="text-[15px]">
             {preview ? (
               <>
@@ -216,17 +216,17 @@ export function ImportPage() {
 
           <Step n={3} title="Conciliar clientes pela razão social">
             <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
-              <div className="rounded-lg c-verde p-3">
+              <div className="rounded-md c-verde p-3">
                 <p className="text-[13px]">Reconhecidos</p>
-                <p className="text-2xl font-bold">{count('reconhecido')}</p>
+                <p className="kpi">{count('reconhecido')}</p>
               </div>
-              <div className="rounded-lg c-amarelo p-3">
+              <div className="rounded-md c-amarelo p-3">
                 <p className="text-[13px]">Parecidos, confirmar</p>
-                <p className="text-2xl font-bold">{count('parecido')}</p>
+                <p className="kpi">{count('parecido')}</p>
               </div>
-              <div className="rounded-lg c-vermelho p-3">
+              <div className="rounded-md c-vermelho p-3">
                 <p className="text-[13px]">Não encontrados</p>
-                <p className="text-2xl font-bold">{count('nao_encontrado')}</p>
+                <p className="kpi">{count('nao_encontrado')}</p>
               </div>
             </div>
             {pending.length > 0 && (
@@ -314,7 +314,7 @@ export function ImportPage() {
 
           <section className="card flex flex-wrap items-center justify-between gap-3 p-5">
             <span className="flex items-center gap-2.5 text-[15px]">
-              <span className="flex size-7 items-center justify-center rounded-full bg-action text-sm font-bold text-white">4</span>
+              <span className="flex size-7 items-center justify-center rounded-full bg-action text-[13px] font-semibold text-on-action">4</span>
               {surveyRows('nps')} respostas de NPS · {surveyRows('pos_venda')} de pós-venda · {preview.duplicates} já importadas antes (serão ignoradas)
             </span>
             <button className="btn-primary" disabled={commit.isPending || missingLink} onClick={() => commit.mutate()}>
@@ -328,8 +328,8 @@ export function ImportPage() {
       )}
 
       {(history.data?.length ?? 0) > 0 && (
-        <section className="card overflow-x-auto p-4">
-          <h2 className="mb-2 text-lg font-bold">Importações anteriores</h2>
+        <section className="card overflow-x-auto p-6">
+          <h2 className="h-card mb-3">Importações anteriores</h2>
           <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
             <thead>
               <tr>

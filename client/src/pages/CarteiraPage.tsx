@@ -1,10 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ArrowUpDown, Download } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, SlidersHorizontal } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ErrorBox, Spinner } from '../components/ui';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CompanyTag, ErrorBox, PageHeader, SignalBar, Spinner, Status } from '../components/ui';
 import { api, type ClientList, type ClientSummary, type Color, type Company, type Indicator } from '../lib/api';
-import { useAuth } from '../lib/auth';
 import { fmtScore, HEALTH_LABEL } from '../lib/format';
 
 const RANK: Record<Color, number> = { vermelho: 3, amarelo: 2, verde: 1, azul: 0, neutro: 0 };
@@ -56,7 +55,6 @@ function npsPortfolioColor(n: number | null): Color {
 
 export function CarteiraPage() {
   const [params, setParams] = useSearchParams();
-  const { user } = useAuth();
   const navigate = useNavigate();
   const [more, setMore] = useState(() => [...params.keys()].some((k) => k.startsWith('i')));
   const list = useQuery({ queryKey: ['clients'], queryFn: () => api.get<ClientList>('/clients') });
@@ -163,16 +161,15 @@ export function CarteiraPage() {
 
   const headline =
     exitRed > 0
-      ? `Carteira: ${exitRed} ${exitRed === 1 ? 'cliente' : 'clientes'} no vermelho do radar de saída`
-      : `Carteira: ${active.length} clientes, nenhum no vermelho do radar de saída`;
+      ? `${exitRed} ${exitRed === 1 ? 'cliente está' : 'clientes estão'} no vermelho do radar de saída e ${exitRed === 1 ? 'pede' : 'pedem'} ação agora.`
+      : `Nenhum dos ${active.length} clientes ativos está no vermelho do radar de saída.`;
 
-  const tiles: { label: string; value: string; color: Color }[] = [
-    { label: 'Clientes ativos', value: String(active.length), color: 'neutro' },
-    { label: 'Fichas completas', value: `${pct}%`, color: pct >= 90 ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho' },
-    { label: `NPS ${list.data!.nps_year} (carteira)`, value: pNps === null ? '—' : String(pNps), color: npsPortfolioColor(pNps) },
-    { label: 'Pós-venda média', value: fmtScore(posAvg === null ? null : Math.round(posAvg * 10) / 10), color: posAvg === null ? 'neutro' : posAvg >= 9 ? 'verde' : posAvg >= 7 ? 'amarelo' : 'vermelho' },
-    { label: 'Risco do negócio alto', value: String(riskHigh), color: riskHigh ? 'vermelho' : 'verde' },
-    { label: 'No vermelho do radar', value: String(exitRed), color: exitRed ? 'vermelho' : 'verde' },
+  const tiles: { label: string; value: string; color: Color; hint: string; filter?: [string, string] }[] = [
+    { label: 'No vermelho do radar', value: String(exitRed), color: exitRed ? 'vermelho' : 'verde', hint: '3 sinais de saída ou mais', filter: ['sinais', 'vermelho'] },
+    { label: `NPS ${list.data!.nps_year}`, value: pNps === null ? '—' : String(pNps), color: npsPortfolioColor(pNps), hint: 'da carteira, de −100 a 100' },
+    { label: 'Pós-venda', value: fmtScore(posAvg === null ? null : Math.round(posAvg * 10) / 10), color: posAvg === null ? 'neutro' : posAvg >= 9 ? 'verde' : posAvg >= 7 ? 'amarelo' : 'vermelho', hint: 'nota média, de 0 a 10' },
+    { label: 'Risco do negócio alto', value: String(riskHigh), color: riskHigh ? 'amarelo' : 'verde', hint: 'perfil exige mais cuidado', filter: risco ? [`i${risco.id}`, String(risco.options.find((o) => o.color === 'vermelho')?.id ?? '')] : undefined },
+    { label: 'Fichas completas', value: `${pct}%`, color: pct >= 90 ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho', hint: `${complete} de ${active.length} clientes ativos`, filter: ['ficha', 'incompletas'] },
   ];
 
   const open = (c: ClientSummary) => {
@@ -197,10 +194,10 @@ export function CarteiraPage() {
     setParams(p, { replace: true });
   };
 
-  const select = (k: string, label: string, options: [string, string][], wide = false) => (
-    <label className={`flex flex-col gap-1 ${wide ? 'min-w-[200px] flex-1' : ''}`}>
-      <span className="label mb-0">{label}</span>
-      <select className={`input ${f(k) ? 'border-action ring-1 ring-action' : ''}`} value={f(k)} onChange={(e) => set(k, e.target.value)}>
+  const select = (k: string, label: string, options: [string, string][]) => (
+    <label className="flex min-w-[150px] flex-1 flex-col">
+      <span className="label">{label}</span>
+      <select className={`input ${f(k) ? 'border-action bg-paper font-medium' : ''}`} value={f(k)} onChange={(e) => set(k, e.target.value)}>
         {options.map(([v, l]) => (
           <option key={v} value={v}>
             {l}
@@ -209,194 +206,227 @@ export function CarteiraPage() {
       </select>
     </label>
   );
+  const filtering = [...params.keys()].some((k) => !VIEW_KEYS.includes(k));
 
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-[32px] leading-tight font-bold text-balance">{headline}</h1>
-
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3">
-        {tiles.map((t) => (
-          <div key={t.label} className="card px-4 py-3">
-            <p className="text-[13px] text-muted">{t.label}</p>
-            <p className={`mt-1 text-[28px] font-bold t-${t.color}`}>{t.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="card flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-[220px] flex-[2] flex-col gap-1">
-            <span className="label mb-0">Buscar cliente, razão social ou código PAM</span>
-            <input className="input" value={f('q')} onChange={(e) => set('q', e.target.value)} placeholder="Ex.: Sol Nascente" />
-          </label>
-          {select('empresa', 'Empresa', [['', 'Todas'], ...(companies.data ?? []).map((c) => [String(c.id), c.name] as [string, string])])}
-          {select('saude', 'Saúde', [
-            ['', 'Todas'],
-            ['vermelho', 'Agir agora'],
-            ['amarelo', 'Atenção'],
-            ['verde', 'Tranquilo'],
-          ])}
-          {select('sinais', 'Radar de saída', [
-            ['', 'Todos'],
-            ['vermelho', 'No vermelho'],
-            ['1', '1 sinal ou mais'],
-            ['0', 'Sem sinais'],
-          ])}
-          {select('nps', 'NPS', [
-            ['', 'Todos'],
-            ['promotor', 'Promotores'],
-            ['neutro', 'Neutros'],
-            ['detrator', 'Detratores'],
-            ['sem', 'Sem resposta'],
-          ])}
-          {select('ficha', 'Ficha', [
-            ['', 'Todas'],
-            ['incompletas', 'Incompletas'],
-          ])}
-          <button className="btn-ghost" onClick={() => setMore(!more)}>
-            {more ? '− menos filtros' : '+ filtros por termômetro'}
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Carteira"
+        subtitle={headline}
+        actions={
+          <button className="btn-secondary" disabled={!rows.length || exportXlsx.isPending} onClick={() => exportXlsx.mutate()}>
+            <Download size={18} strokeWidth={1.75} />
+            {exportXlsx.isPending ? 'Gerando…' : 'Exportar Excel'}
           </button>
-        </div>
-        {more && (
-          <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
-            {optionInds.map((ind) =>
-              select(`i${ind.id}`, ind.name, [['', 'Todos'], ['vazio', 'Não preenchido'], ...ind.options.filter((o) => o.active).map((o) => [String(o.id), o.label] as [string, string])]),
-            )}
-            <label className="flex items-center gap-2 pb-2 text-[15px]">
-              <input type="checkbox" className="size-5" checked={!!f('inativos')} onChange={(e) => set('inativos', e.target.checked ? '1' : '')} />
-              Incluir inativos
-            </label>
-          </div>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3 text-[13px] text-muted">
-        <span>Mapa de calor:</span>
-        <span className="chip c-verde">bom</span>
-        <span className="chip c-amarelo">atenção</span>
-        <span className="chip c-vermelho">agir</span>
-        <span className="chip c-azul">informativo</span>
-        <span className="chip c-neutro">não preenchido</span>
-        <span>· clique no cliente para abrir a ficha</span>
-        {[...params.keys()].some((k) => !VIEW_KEYS.includes(k)) && (
-          <button
-            className="btn-ghost ml-auto text-sm"
-            onClick={() => setParams(new URLSearchParams([...params].filter(([k]) => VIEW_KEYS.includes(k) && k !== 'pag')), { replace: true })}
-          >
-            Limpar filtros
-          </button>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <label className="flex items-center gap-2 text-sm text-muted">
-          Mostrar
-          <select className="input w-auto py-1.5" value={perPage} onChange={(e) => set('por', e.target.value === String(DEFAULT_PAGE_SIZE) ? '' : e.target.value)}>
-            {PAGE_SIZES.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          por página
-        </label>
-        <button className="btn-secondary" disabled={!rows.length || exportXlsx.isPending} onClick={() => exportXlsx.mutate()}>
-          <Download size={18} />
-          {exportXlsx.isPending ? 'Gerando…' : `Exportar Excel (${rows.length})`}
-        </button>
-      </div>
+        }
+      />
       <ErrorBox error={exportXlsx.error} />
 
-      <div className="card overflow-x-auto">
-        <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-sm">
-          <thead>
-            <tr>
-              {columns.map((col) => {
-                const on = col.key === sortKey;
-                const Icon = on ? (sortDir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+        {tiles.map((t) => {
+          const body = (
+            <>
+              <p className="sub font-medium text-body">{t.label}</p>
+              <p className={`kpi mt-1 t-${t.color}`}>{t.value}</p>
+              <p className="sub">{t.hint}</p>
+            </>
+          );
+          return t.filter && t.filter[1] ? (
+            <button
+              key={t.label}
+              className="card px-5 py-4 text-left transition hover:shadow-pop focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              onClick={() => set(t.filter![0], f(t.filter![0]) === t.filter![1] ? '' : t.filter![1])}
+              aria-pressed={f(t.filter[0]) === t.filter[1]}
+              title="Filtrar a lista"
+            >
+              {body}
+            </button>
+          ) : (
+            <div key={t.label} className="card px-5 py-4">
+              {body}
+            </div>
+          );
+        })}
+      </div>
+
+      <section className="card" aria-labelledby="lista-titulo">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-4">
+          <div>
+            <h2 id="lista-titulo" className="h-card">
+              Clientes
+            </h2>
+            <p className="sub">
+              {rows.length === active.length ? `${active.length} clientes ativos` : `${rows.length} de ${active.length} clientes ativos`} · clique no nome para abrir a ficha
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {filtering && (
+              <button
+                className="btn-ghost"
+                onClick={() => setParams(new URLSearchParams([...params].filter(([k]) => VIEW_KEYS.includes(k) && k !== 'pag')), { replace: true })}
+              >
+                Limpar filtros
+              </button>
+            )}
+            <button className={`btn-secondary ${more ? 'bg-paper' : ''}`} onClick={() => setMore(!more)} aria-expanded={more}>
+              <SlidersHorizontal size={18} strokeWidth={1.75} />
+              Termômetros
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4 border-t border-line px-6 py-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex min-w-[240px] flex-[2] flex-col">
+              <span className="label">Buscar</span>
+              <input className="input" value={f('q')} onChange={(e) => set('q', e.target.value)} placeholder="Nome, razão social ou código PAM" />
+            </label>
+            {select('empresa', 'Empresa', [['', 'Todas'], ...(companies.data ?? []).map((c) => [String(c.id), c.name] as [string, string])])}
+            {select('saude', 'Saúde', [
+              ['', 'Todas'],
+              ['vermelho', 'Agir agora'],
+              ['amarelo', 'Atenção'],
+              ['verde', 'Tranquilo'],
+            ])}
+            {select('sinais', 'Radar de saída', [
+              ['', 'Todos'],
+              ['vermelho', 'No vermelho'],
+              ['1', '1 sinal ou mais'],
+              ['0', 'Sem sinais'],
+            ])}
+            {select('nps', 'NPS', [
+              ['', 'Todos'],
+              ['promotor', 'Promotores'],
+              ['neutro', 'Neutros'],
+              ['detrator', 'Detratores'],
+              ['sem', 'Sem resposta'],
+            ])}
+            {select('ficha', 'Ficha', [
+              ['', 'Todas'],
+              ['incompletas', 'Incompletas'],
+            ])}
+          </div>
+          {more && (
+            <div className="flex flex-wrap items-end gap-3">
+              {optionInds.map((ind) =>
+                select(`i${ind.id}`, ind.name, [['', 'Todos'], ['vazio', 'Não preenchido'], ...ind.options.filter((o) => o.active).map((o) => [String(o.id), o.label] as [string, string])]),
+              )}
+              <label className="flex h-[38px] items-center gap-2 text-[15px]">
+                <input type="checkbox" className="size-[18px] accent-[#0e0e0e]" checked={!!f('inativos')} onChange={(e) => set('inativos', e.target.checked ? '1' : '')} />
+                Incluir inativos
+              </label>
+            </div>
+          )}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1080px] border-separate border-spacing-0">
+            <thead>
+              <tr className="bg-[#f7f7f5]">
+                {columns.map((col) => {
+                  const on = col.key === sortKey;
+                  const Icon = on ? (sortDir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+                  return (
+                    <th key={col.key} className="th border-t p-0" aria-sort={on ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined} title={col.title}>
+                      <button className={`flex w-full items-center gap-1 px-4 py-3 text-left uppercase hover:text-ink ${on ? 'text-ink' : ''}`} onClick={() => sortBy(col)}>
+                        {col.label}
+                        <Icon size={13} className={on ? '' : 'opacity-40'} aria-hidden />
+                      </button>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {pageRows.map((c) => {
+                const pct = c.completeness.total ? Math.round((c.completeness.filled / c.completeness.total) * 100) : 100;
+                const pctColor: Color = pct >= 100 ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho';
                 return (
-                  <th key={col.key} className="th p-0" aria-sort={on ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined} title={col.title}>
-                    <button
-                      className={`flex w-full items-center gap-1 px-3 py-2.5 text-left whitespace-nowrap hover:text-ink ${on ? 'text-ink' : ''}`}
-                      onClick={() => sortBy(col)}
-                    >
-                      {col.label}
-                      <Icon size={14} className={on ? 'text-action' : 'opacity-40'} aria-hidden />
-                    </button>
-                  </th>
+                  <tr key={c.id} className="group hover:bg-hover">
+                    <th scope="row" className="td min-w-[220px] text-left font-normal">
+                      <a
+                        href={`/ficha/${c.id}`}
+                        className="h-item hover:underline"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          open(c);
+                        }}
+                      >
+                        {c.name}
+                      </a>
+                      {c.pam_code && <span className="sub block">PAM {c.pam_code}</span>}
+                      {!c.active && <span className="chip c-neutro mt-1">Inativo</span>}
+                    </th>
+                    <td className="td whitespace-nowrap">
+                      {c.health === 'neutro' ? <span className="text-muted">—</span> : <Status color={c.health}>{HEALTH_LABEL[c.health]}</Status>}
+                    </td>
+                    <td className="td whitespace-nowrap">
+                      <span className="flex items-center gap-2">
+                        <span className={`w-3 text-right font-semibold t-${c.signals_count ? c.signals_color : 'neutro'}`}>{c.signals_count}</span>
+                        <SignalBar count={c.signals_count} total={7} color={c.signals_color === 'neutro' ? 'verde' : c.signals_color} />
+                      </span>
+                    </td>
+                    <td className="td">
+                      <span className="flex flex-wrap gap-1">{c.companies.length ? c.companies.map((co) => <CompanyTag key={co.id} code={co.code} />) : <span className="text-muted">—</span>}</span>
+                    </td>
+                    <td className="td">{c.nps ? <span className={`chip c-${c.nps.color}`}>{fmtScore(c.nps.average)}</span> : <span className="text-muted">—</span>}</td>
+                    <td className="td">{c.pos_venda ? <span className={`chip c-${c.pos_venda.color}`}>{fmtScore(c.pos_venda.last_score)}</span> : <span className="text-muted">—</span>}</td>
+                    {optionInds.map((i) => {
+                      const v = c.values[String(i.id)];
+                      return <td key={i.id} className="td">{v?.label ? <span className={`chip c-${v.color}`}>{v.label}</span> : <span className="text-muted">—</span>}</td>;
+                    })}
+                    <td className="td">
+                      <span className="flex items-center gap-2">
+                        <span className="h-1.5 w-12 overflow-hidden rounded-full bg-[#e3e3de]">
+                          <span className={`block h-full rounded-full dot-${pctColor}`} style={{ width: `${pct}%` }} />
+                        </span>
+                        <span className={`text-[13px] font-medium t-${pctColor}`}>{pct}%</span>
+                      </span>
+                    </td>
+                  </tr>
                 );
               })}
-            </tr>
-          </thead>
-          <tbody>
-            {pageRows.map((c) => {
-              const pct = c.completeness.total ? Math.round((c.completeness.filled / c.completeness.total) * 100) : 100;
-              return (
-                <tr key={c.id} className="hover:bg-paper">
-                  <th scope="row" className="td text-left font-medium">
-                    <a
-                      href={`/ficha/${c.id}`}
-                      className="text-action hover:underline"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        open(c);
-                      }}
-                    >
-                      {c.name}
-                    </a>
-                    {!c.active && <span className="ml-2 text-xs text-muted">inativo</span>}
-                  </th>
-                  <td className={`td whitespace-nowrap c-${c.health} font-semibold`}>{HEALTH_LABEL[c.health]}</td>
-                  <td className={`td c-${c.signals_color} font-semibold`}>{c.signals_count}</td>
-                  <td className="td whitespace-nowrap">{c.companies.map((co) => co.code).join(' · ') || '—'}</td>
-                  <td className={`td c-${c.nps?.color ?? 'neutro'} font-semibold`}>{fmtScore(c.nps?.average)}</td>
-                  <td className={`td c-${c.pos_venda?.color ?? 'neutro'} font-semibold`}>{fmtScore(c.pos_venda?.last_score)}</td>
-                  {optionInds.map((i) => {
-                    const v = c.values[String(i.id)];
-                    return (
-                      <td key={i.id} className={`td whitespace-nowrap c-${v?.color ?? 'neutro'} ${v?.color && v.color !== 'azul' ? 'font-semibold' : ''}`}>
-                        {v?.label ?? '—'}
-                      </td>
-                    );
-                  })}
-                  <td className={`td font-semibold c-${pct >= 100 ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho'}`}>{pct}%</td>
+              {!rows.length && (
+                <tr>
+                  <td className="td py-12 text-center text-muted" colSpan={columns.length}>
+                    Nenhum cliente com esses filtros.
+                  </td>
                 </tr>
-              );
-            })}
-            {!rows.length && (
-              <tr>
-                <td className="td py-8 text-center text-muted" colSpan={columns.length}>
-                  Nenhum cliente com esses filtros.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
-        <span>
-          {rows.length ? `${(page - 1) * perPage + 1}–${Math.min(page * perPage, rows.length)} de ${rows.length}` : '0'} clientes
-          {rows.length !== active.length ? ` (filtrados de ${active.length} ativos)` : ''}
-        </span>
-        {pages > 1 && (
-          <span className="flex items-center gap-1">
-            <button className="btn-secondary px-3 py-1" disabled={page <= 1} onClick={() => set('pag', String(page - 1))}>
-              Anterior
-            </button>
-            <span className="px-2">
-              Página {page} de {pages}
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
+          <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+            <span className="chip c-verde">bom</span>
+            <span className="chip c-amarelo">atenção</span>
+            <span className="chip c-vermelho">agir</span>
+            <span className="chip c-azul">informativo</span>
+          </div>
+          <div className="ml-auto flex flex-wrap items-center gap-4 text-[13px] text-muted">
+            <label className="flex items-center gap-2">
+              Linhas por página
+              <select className="input h-[30px] w-auto px-2 text-[13px]" value={perPage} onChange={(e) => set('por', e.target.value === String(DEFAULT_PAGE_SIZE) ? '' : e.target.value)}>
+                {PAGE_SIZES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span>{rows.length ? `${(page - 1) * perPage + 1}–${Math.min(page * perPage, rows.length)} de ${rows.length}` : '0 de 0'}</span>
+            <span className="flex gap-1">
+              <button className="btn-secondary h-[30px] px-2" disabled={page <= 1} onClick={() => set('pag', String(page - 1))} aria-label="Página anterior">
+                <ChevronLeft size={16} />
+              </button>
+              <button className="btn-secondary h-[30px] px-2" disabled={page >= pages} onClick={() => set('pag', String(page + 1))} aria-label="Próxima página">
+                <ChevronRight size={16} />
+              </button>
             </span>
-            <button className="btn-secondary px-3 py-1" disabled={page >= pages} onClick={() => set('pag', String(page + 1))}>
-              Próxima
-            </button>
-          </span>
-        )}
-        {user?.role !== 'colaborador' && (
-          <Link to="/importar" className="ml-auto text-action">
-            Importar pesquisas
-          </Link>
-        )}
-      </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
