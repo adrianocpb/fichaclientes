@@ -57,33 +57,40 @@ export function buildResumo(c: ClientDetail): Resumo {
     bem.push({ head: 'Radar de saída: nenhum sinal marcado', meaning: 'sem indícios de que o cliente pense em sair.', color: 'verde' });
   }
 
-  // NPS (média do ano mais recente)
-  if (c.nps) {
+  // Satisfação: cada empresa conta separada (a nota de uma não esconde a da outra).
+  const multi = (c.nps_by_company.length + c.pos_by_company.length > 1) || c.companies.length > 1;
+  const tag = (code: string | null) => (multi && code ? ` ${code}` : '');
+
+  // NPS (média do ano mais recente de cada empresa)
+  for (const n of c.nps_by_company) {
     const item: ResumoItem = {
-      head: `NPS ${c.nps.year}: ${fmtScore(c.nps.average)} (${lower(NPS_LABEL[c.nps.class])}, ${plural(c.nps.count, 'resposta', 'respostas')})`,
-      meaning: NPS_MEANING[c.nps.class],
-      color: c.nps.color,
+      head: `NPS${tag(n.company_code)} ${n.year}: ${fmtScore(n.average)} (${lower(NPS_LABEL[n.class])}, ${plural(n.count, 'resposta', 'respostas')})`,
+      meaning: NPS_MEANING[n.class],
+      color: n.color,
     };
-    if (c.nps.color === 'verde') bem.push(item);
+    if (n.color === 'verde') bem.push(item);
     else {
       atencao.push(item);
-      motivos.push({ text: `NPS ${fmtScore(c.nps.average)}`, color: c.nps.color });
+      motivos.push({ text: `NPS${tag(n.company_code)} ${fmtScore(n.average)}`, color: n.color });
     }
   }
 
-  // Pós-venda (a última nota manda)
-  if (c.pos_venda?.last_score !== null && c.pos_venda?.last_score !== undefined) {
-    const last = c.responses.filter((r) => r.kind === 'pos_venda').sort((a, b) => b.responded_at.localeCompare(a.responded_at))[0];
+  // Pós-venda (a última nota de cada empresa)
+  for (const p of c.pos_by_company) {
+    if (p.last_score === null) continue;
+    const last = c.responses
+      .filter((r) => r.kind === 'pos_venda' && r.company_code === p.company_code)
+      .sort((a, b) => b.responded_at.localeCompare(a.responded_at))[0];
     const item: ResumoItem = {
-      head: `Pós-venda: última nota ${fmtScore(c.pos_venda.last_score)}, em ${fmtDate(c.pos_venda.last_date)}`,
-      meaning: POS_MEANING[c.pos_venda.color],
+      head: `Pós-venda${tag(p.company_code)}: última nota ${fmtScore(p.last_score)}, em ${fmtDate(p.last_date)}`,
+      meaning: POS_MEANING[p.color],
       note: last?.comment ? `“${last.comment}”` : null,
-      color: c.pos_venda.color,
+      color: p.color,
     };
-    if (c.pos_venda.color === 'verde') bem.push(item);
+    if (p.color === 'verde') bem.push(item);
     else {
       atencao.push(item);
-      motivos.push({ text: `pós-venda ${fmtScore(c.pos_venda.last_score)}`, color: c.pos_venda.color });
+      motivos.push({ text: `pós-venda${tag(p.company_code)} ${fmtScore(p.last_score)}`, color: p.color });
     }
   }
 

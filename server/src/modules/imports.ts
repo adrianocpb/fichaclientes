@@ -31,6 +31,40 @@ export interface ParsedRow {
   score: number | null;
   comment: string | null;
   respondent: string | null;
+  answers: ParsedAnswer[];
+}
+
+export interface ParsedAnswer {
+  kind: 'nota' | 'texto' | 'etiqueta';
+  question: string;
+  score: number | null;
+  answer: string | null;
+}
+
+/** Campos de cadastro do contato que aparecem entre as colunas da pesquisa: não são perguntas. */
+const NOT_QUESTIONS = new Set(['CLIENTE', 'EMPRESA', 'INICIO CONTRATO', 'REPRESENTANTE', 'SERVIÇO']);
+
+const TAG_TYPES: Record<string, string> = { COMPLIMENT: 'Elogio', COMPLAINT: 'Reclamação', SUGGESTION: 'Sugestão' };
+
+/** Lê as perguntas da pesquisa (colunas depois de SERVIÇO, ou depois de Ip). */
+function questionColumns(names: Map<number, string>) {
+  const cols = [...names.entries()].sort((a, b) => a[0] - b[0]);
+  const startName = cols.find(([, n]) => n === 'SERVIÇO') ?? cols.find(([, n]) => n === 'Ip');
+  const start = startName ? startName[0] : Infinity;
+  const out: { kind: 'par' | 'livre'; question: string; evalCol?: number; commentCol?: number; col?: number }[] = [];
+  for (const [col, raw] of cols) {
+    if (col <= start) continue;
+    const name = raw.replace(/\s+/g, ' ').trim();
+    if (NOT_QUESTIONS.has(name.toUpperCase()) || Object.values(COLUMNS).includes(name)) continue;
+    const m = name.match(/^(.*?)\s*(Evaluation|Comment)$/);
+    if (m) {
+      const question = m[1].replace(/^[.\s]+$/, '').trim();
+      if (!question || m[2] === 'Comment') continue;
+      const next = names.get(col + 1)?.replace(/\s+/g, ' ').trim();
+      out.push({ kind: 'par', question, evalCol: col, commentCol: next === `${m[1]} Comment`.replace(/\s+/g, ' ').trim() ? col + 1 : undefined });
+    } else out.push({ kind: 'livre', question: name, col });
+  }
+  return out;
 }
 
 const COLUMNS = {
@@ -68,6 +102,29 @@ export function parseDateTime(s: string): string | null {
   return null;
 }
 
+function readAnswers(row: ExcelJS.Row, questions: ReturnType<typeof questionColumns>): ParsedAnswer[] {
+  const answers: ParsedAnswer[] = [];
+  const text = (col?: number) => (col ? cellText(row.getCell(col).value) : '');
+  for (const q of questions) {
+    if (q.kind === 'par') {
+      const raw = text(q.evalCol);
+      const comment = text(q.commentCol);
+      if (!raw && !comment) continue;
+      const n = Number(raw.replace(',', '.'));
+      const score = raw !== '' && !Number.isNaN(n) && n >= 0 && n <= 10 ? n : null;
+      // Sem nota numérica (ex.: N/A), guarda o que veio como resposta.
+      answers.push({ kind: 'nota', question: q.question, score, answer: [score === null ? raw : '', comment].filter(Boolean).join(' · ') || null });
+    } else {
+      const v = text(q.col);
+      if (!v) continue;
+      const tag = v.match(/^(COMPLIMENT|COMPLAINT|SUGGESTION):\s*(.*)$/s);
+      if (tag) answers.push({ kind: 'etiqueta', question: `${TAG_TYPES[tag[1]]} · ${q.question}`, score: null, answer: tag[2].trim() || null });
+      else answers.push({ kind: 'texto', question: q.question, score: null, answer: v });
+    }
+  }
+  return answers;
+}
+
 export async function parseWorkbook(buffer: Buffer): Promise<{ rows: ParsedRow[]; invalid: number }> {
   const wb = new ExcelJS.Workbook();
   try {
@@ -79,10 +136,13 @@ export async function parseWorkbook(buffer: Buffer): Promise<{ rows: ParsedRow[]
   if (!ws) throw badRequest('A planilha está vazia.');
   const header = ws.getRow(1);
   const index: Record<string, number> = {};
+  const names = new Map<number, string>();
   header.eachCell({ includeEmpty: false }, (cell, col) => {
     const name = cellText(cell.value);
+    if (name) names.set(col, name);
     if (name && !(name in index)) index[name] = col;
   });
+  const questions = questionColumns(names);
   for (const required of [COLUMNS.name, COLUMNS.survey, COLUMNS.created, COLUMNS.score]) {
     if (!index[required]) throw badRequest(`A planilha não tem a coluna "${required}".`);
   }
@@ -111,6 +171,7 @@ export async function parseWorkbook(buffer: Buffer): Promise<{ rows: ParsedRow[]
       score: score !== null && score >= 0 && score <= 10 ? score : null,
       comment: get(COLUMNS.comment) || null,
       respondent: get(COLUMNS.respondent) || null,
+      answers: readAnswers(row, questions),
     });
   });
   return { rows, invalid };
@@ -290,6 +351,9 @@ export function importsRouter(db: DB) {
           `INSERT INTO imports (file_name, user_id, user_name, rows_total, rows_new, rows_duplicate, rows_ignored, created_at) VALUES (?, ?, ?, ?, 0, 0, 0, ?)`,
         )
         .run(p.fileName, req.user!.id, req.user!.name, p.rows.length + p.invalid, now).lastInsertRowid;
+      const findId = db.prepare('SELECT id FROM responses WHERE survey_id = ? AND company_norm = ? AND created_key = ?');
+      const hasAnswers = db.prepare('SELECT 1 FROM response_answers WHERE response_id = ? LIMIT 1');
+      const addAnswer = db.prepare('INSERT INTO response_answers (response_id, position, kind, question, score, answer) VALUES (?, ?, ?, ?, ?, ?)');
       let fresh = 0;
       let duplicate = 0;
       let skipped = p.invalid;
@@ -305,6 +369,9 @@ export function importsRouter(db: DB) {
           fresh++;
           if (clientId && s.company_id) addCompany.run(clientId, s.company_id);
         } else duplicate++;
+        // Perguntas e respostas: gravadas na primeira vez (também completa respostas importadas antes desta versão).
+        const responseId = (findId.get(s.id, row.norm, row.createdKey) as { id: number }).id;
+        if (row.answers.length && !hasAnswers.get(responseId)) row.answers.forEach((a, i) => addAnswer.run(responseId, i, a.kind, a.question, a.score, a.answer));
       }
       db.prepare('UPDATE imports SET rows_new = ?, rows_duplicate = ?, rows_ignored = ? WHERE id = ?').run(fresh, duplicate, skipped, importId);
       return { import_id: importId, new: fresh, duplicate, ignored: skipped, clients_created: created, names_linked: linked };

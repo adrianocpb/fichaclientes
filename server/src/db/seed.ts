@@ -24,7 +24,16 @@ interface DemoClient {
   signals?: [number, string][];
   nps?: number[];
   pos?: number[];
+  /** Pós-venda da Rui Cadete (o `pos` é da DPI). */
+  posRc?: number[];
 }
+
+/** Perguntas fictícias de cada pesquisa (no formato da ferramenta de pesquisa). */
+const QUESTIONS = {
+  nps: ['Atendimento', 'Cordialidade', 'Retorno das Solicitações', 'Qualidade das informações', 'Impostos entregues no prazo', 'Balancetes mensais entregues'],
+  posDpi: ['Atendimento', 'Cordialidade', 'Retorno das Solicitações', 'Folhas e impostos entregues no prazo', 'Admissões entregues no prazo', 'O que foi contratado está atendendo a sua expectativa?'],
+  posRc: ['Atendimento', 'Cordialidade', 'Retorno das Solicitações', 'Implantação do Balancete inicial', 'O que foi contratado está atendendo a sua expectativa?'],
+};
 
 const CLIENTS: DemoClient[] = [
   {
@@ -32,6 +41,7 @@ const CLIENTS: DemoClient[] = [
     pam: '10432',
     autor: 'Ana Souza',
     companies: ['RC', 'DPI'],
+    posRc: [6],
     aliases: ['SOL NASCENTE COMERCIO LTDA', 'SOL NASCENTE NATAL LTDA', 'SOL NASCENTE MOSSORO LTDA', 'SN FRANQUIAS LTDA'],
     values: { risco: 'Alto', perfil: 'Conservador', atendimento: 'Alto', retorno: 'Menos de 24h', reclamacao: ['Sim', 'Atraso na folha de outubro'], segmento: 'High touch' },
     signals: [
@@ -158,6 +168,15 @@ export function seedDemo(db: DB) {
   const surveyIns = db.prepare('INSERT INTO surveys (name, kind, company_id, created_at) VALUES (?, ?, ?, ?)');
   const npsSurvey = surveyIns.run('Pesquisa Anual - RUI CADETE', 'nps', company.get('RC'), now).lastInsertRowid;
   const posSurvey = surveyIns.run('Pós Vendas - DPI', 'pos_venda', company.get('DPI'), now).lastInsertRowid;
+  const posRcSurvey = surveyIns.run('Pós Vendas - RUI CADETE', 'pos_venda', company.get('RC'), now).lastInsertRowid;
+  const answerIns = db.prepare('INSERT INTO response_answers (response_id, position, kind, question, score, answer) VALUES (?, ?, ?, ?, ?, ?)');
+  /** Notas das perguntas em torno da nota geral; a mais baixa ganha um comentário. */
+  const addAnswers = (responseId: number | bigint, questions: string[], score: number, seed: number) => {
+    const notes = questions.map((_, i) => Math.max(0, Math.min(10, score + ([0, 1, -1, 0, -2, 1][(i + seed) % 6] ?? 0))));
+    const low = notes.indexOf(Math.min(...notes));
+    questions.forEach((q, i) => answerIns.run(responseId, i, 'nota', q, notes[i], i === low && notes[i] < 9 ? 'Prazo apertado no último mês.' : null));
+    if (score >= 9) answerIns.run(responseId, questions.length, 'etiqueta', 'Elogio · Comunicação', null, 'Equipe sempre disponível e atenciosa.');
+  };
   const respIns = db.prepare(
     `INSERT INTO responses (survey_id, client_id, respondent_company, company_norm, respondent_name, created_key, responded_at, year, score, comment)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -196,11 +215,18 @@ export function seedDemo(db: DB) {
     const alias = (c.aliases ?? [c.name])[0];
     (c.nps ?? []).forEach((score, i) => {
       const at = `2026-10-${String(10 + i * 3 + ci).padStart(2, '0')}T10:00:00`;
-      respIns.run(npsSurvey, id, alias, normalizeName(alias), `Contato ${i + 1}`, at, at, 2026, score, score >= 9 ? 'Confiança no trabalho da equipe.' : 'Pode melhorar o prazo de retorno.');
+      const r = respIns.run(npsSurvey, id, alias, normalizeName(alias), `Contato ${i + 1}`, at, at, 2026, score, score >= 9 ? 'Confiança no trabalho da equipe.' : 'Pode melhorar o prazo de retorno.');
+      addAnswers(r.lastInsertRowid, QUESTIONS.nps, score, ci + i);
     });
     (c.pos ?? []).forEach((score, i) => {
       const at = `2026-${String(9 + i).padStart(2, '0')}-${String(5 + ci).padStart(2, '0')}T15:00:00`;
-      respIns.run(posSurvey, id, alias, normalizeName(alias), `Contato ${i + 1}`, at, at, 2026, score, score >= 9 ? 'Atendimento atencioso e proativo.' : 'Processos dependem de uma pessoa só.');
+      const r = respIns.run(posSurvey, id, alias, normalizeName(alias), `Contato ${i + 1}`, at, at, 2026, score, score >= 9 ? 'Atendimento atencioso e proativo.' : 'Processos dependem de uma pessoa só.');
+      addAnswers(r.lastInsertRowid, QUESTIONS.posDpi, score, ci + i + 2);
+    });
+    (c.posRc ?? []).forEach((score, i) => {
+      const at = `2026-10-0${1 + i}T09:00:00`;
+      const r = respIns.run(posRcSurvey, id, alias, normalizeName(alias), 'Financeiro', at, at, 2026, score, 'A implantação do balancete atrasou e faltou retorno nas primeiras semanas.');
+      addAnswers(r.lastInsertRowid, QUESTIONS.posRc, score, i + 3);
     });
     if (ci === 0) {
       const ins = db.prepare(

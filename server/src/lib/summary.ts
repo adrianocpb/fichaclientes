@@ -46,6 +46,18 @@ export interface ScoreSummary {
   class: 'promotor' | 'neutro' | 'detrator';
 }
 
+/** Nota de uma empresa do grupo (pesquisas da RC, da DPI etc. contam separadas). */
+export interface CompanyScore extends ScoreSummary {
+  company_id: number | null;
+  company_code: string | null;
+  company_name: string | null;
+}
+
+export interface PosVendaScore extends CompanyScore {
+  last_score: number | null;
+  last_date: string | null;
+}
+
 export interface ClientSummary {
   id: number;
   name: string;
@@ -57,8 +69,12 @@ export interface ClientSummary {
   companies: { id: number; code: string; name: string }[];
   aliases: { id: number; name: string }[];
   values: Record<string, ValueSummary>;
-  nps: ScoreSummary | null;
-  pos_venda: (ScoreSummary & { last_score: number | null; last_date: string | null }) | null;
+  /** NPS do ano por empresa; `nps` é a pior delas (é a que conta na saúde e na ordenação). */
+  nps_by_company: CompanyScore[];
+  nps: CompanyScore | null;
+  /** Última nota de pós-venda por empresa; `pos_venda` é a pior delas. */
+  pos_by_company: PosVendaScore[];
+  pos_venda: PosVendaScore | null;
   signals_count: number;
   signals_color: Color;
   health: Color;
@@ -76,6 +92,18 @@ export function loadIndicators(db: DB, { activeOnly = false } = {}): IndicatorDe
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+interface RespRow {
+  client_id: number;
+  year: number;
+  score: number;
+  responded_at: string;
+  kind: 'nps' | 'pos_venda';
+  company_id: number | null;
+  company_code: string | null;
+  company_name: string | null;
+  company_position: number | null;
+}
+
 /** Resumo de cada cliente (ficha, carteira e mapa de calor). Sem ids: todos os clientes. */
 export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
   const t = getThresholds(db);
@@ -84,7 +112,7 @@ export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
     .prepare(
       `SELECT c.* FROM clients c ${where} ORDER BY c.name COLLATE NOCASE`,
     )
-    .all(...(ids ?? [])) as unknown as Omit<ClientSummary, 'companies' | 'aliases' | 'values' | 'nps' | 'pos_venda' | 'signals_count' | 'signals_color' | 'health' | 'completeness'>[];
+    .all(...(ids ?? [])) as unknown as Omit<ClientSummary, 'companies' | 'aliases' | 'values' | 'nps' | 'nps_by_company' | 'pos_by_company' | 'pos_venda' | 'signals_count' | 'signals_color' | 'health' | 'completeness'>[];
   if (!clients.length) return [];
   const idList = clients.map((c) => c.id);
   const inList = `(${idList.map(() => '?').join(',')})`;
@@ -111,10 +139,11 @@ export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
     .all(...idList) as { client_id: number; n: number }[];
   const responses = db
     .prepare(
-      `SELECT r.client_id, r.year, r.score, r.responded_at, s.kind FROM responses r JOIN surveys s ON s.id = r.survey_id
-        WHERE r.client_id IN ${inList} AND r.score IS NOT NULL AND s.kind IN ('nps', 'pos_venda') ORDER BY r.responded_at`,
+      `SELECT r.client_id, r.year, r.score, r.responded_at, s.kind, s.company_id, co.code AS company_code, co.name AS company_name, co.position AS company_position
+         FROM responses r JOIN surveys s ON s.id = r.survey_id LEFT JOIN companies co ON co.id = s.company_id
+        WHERE r.client_id IN ${inList} AND r.score IS NOT NULL AND s.kind IN ('nps', 'pos_venda') ORDER BY r.responded_at, r.id`,
     )
-    .all(...idList) as { client_id: number; year: number; score: number; responded_at: string; kind: 'nps' | 'pos_venda' }[];
+    .all(...idList) as unknown as RespRow[];
 
   const by = <T extends { client_id: number }>(rows: T[]) => {
     const m = new Map<number, T[]>();
@@ -126,6 +155,14 @@ export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
   const valBy = by(values);
   const respBy = by(responses);
   const sigBy = new Map(signalCounts.map((s) => [s.client_id, s.n]));
+
+  /** Agrupa as respostas por empresa da pesquisa, na ordem das empresas. */
+  const perCompany = (rows: RespRow[]) => {
+    const m = new Map<number | null, RespRow[]>();
+    for (const r of rows) (m.get(r.company_id) ?? m.set(r.company_id, []).get(r.company_id)!).push(r);
+    return [...m.values()].sort((a, b) => (a[0].company_position ?? 99) - (b[0].company_position ?? 99));
+  };
+  const companyOf = (r: RespRow) => ({ company_id: r.company_id, company_code: r.company_code, company_name: r.company_name });
 
   const scoreOf = (rows: { year: number; score: number }[]): ScoreSummary | null => {
     if (!rows.length) return null;
@@ -149,13 +186,16 @@ export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
       };
     }
     const resp = respBy.get(c.id) ?? [];
-    const nps = scoreOf(resp.filter((r) => r.kind === 'nps'));
-    const posRows = resp.filter((r) => r.kind === 'pos_venda');
-    const posBase = scoreOf(posRows);
-    const last = posRows.at(-1);
-    const pos_venda = posBase
-      ? { ...posBase, last_score: last?.score ?? null, last_date: last?.responded_at ?? null, color: scoreColor(last?.score, t) }
-      : null;
+    // NPS: média do ano mais recente de cada empresa.
+    const nps_by_company = perCompany(resp.filter((r) => r.kind === 'nps')).map((rows) => ({ ...companyOf(rows[0]), ...scoreOf(rows)! }));
+    // Pós-venda: a última resposta de cada empresa (uma não apaga a outra).
+    const pos_by_company = perCompany(resp.filter((r) => r.kind === 'pos_venda')).map((rows) => {
+      const last = rows.at(-1)!;
+      return { ...companyOf(last), ...scoreOf(rows)!, last_score: last.score, last_date: last.responded_at, color: scoreColor(last.score, t) };
+    });
+    // A pior empresa representa o cliente na saúde, na carteira e na ordenação.
+    const nps = nps_by_company.reduce<CompanyScore | null>((w, x) => (!w || x.average < w.average ? x : w), null);
+    const pos_venda = pos_by_company.reduce<PosVendaScore | null>((w, x) => (!w || (x.last_score ?? 11) < (w.last_score ?? 11) ? x : w), null);
     const signals_count = sigBy.get(c.id) ?? 0;
     const signals_color = signalsColor(signals_count, t);
 
@@ -168,7 +208,7 @@ export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
       })
       .map((i) => i.name);
 
-    const healthColors: Color[] = [nps?.color ?? 'neutro', pos_venda?.color ?? 'neutro', signals_color];
+    const healthColors: Color[] = [...nps_by_company.map((x) => x.color), ...pos_by_company.map((x) => x.color), signals_color];
     for (const i of indicators) if (i.in_health) healthColors.push(vals[String(i.id)]?.color ?? 'neutro');
 
     return {
@@ -176,7 +216,9 @@ export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
       companies: (compBy.get(c.id) ?? []).map(({ id, code, name }) => ({ id, code, name })),
       aliases: (aliasBy.get(c.id) ?? []).map(({ id, name }) => ({ id, name })),
       values: vals,
+      nps_by_company,
       nps,
+      pos_by_company,
       pos_venda,
       signals_count,
       signals_color,

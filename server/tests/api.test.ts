@@ -173,3 +173,20 @@ describe('particularidades', () => {
     expect(log.find((l) => l.field.includes('PGDAS'))?.to_value).toBe('Não se aplica');
   });
 });
+
+describe('notas por empresa', () => {
+  it('pós-venda da RC não some quando chega o da DPI, e a pior conta na saúde', async () => {
+    const { agent } = await setup();
+    const sol = await byName(agent, 'Grupo Sol Nascente');
+    const ficha = (await agent.get(`/api/clients/${sol.id}`).expect(200)).body;
+    const pos = Object.fromEntries(ficha.pos_by_company.map((p: { company_code: string; last_score: number }) => [p.company_code, p.last_score]));
+    expect(pos).toEqual({ RC: 6, DPI: 8 }); // a DPI respondeu depois, mas a RC continua aparecendo
+    expect(ficha.pos_venda).toMatchObject({ company_code: 'RC', last_score: 6, color: 'vermelho' });
+    expect(ficha.nps_by_company.map((n: { company_code: string }) => n.company_code)).toEqual(['RC']);
+
+    const dpi = ficha.pos_by_company.find((p: { company_code: string }) => p.company_code === 'DPI');
+    const respostas = (await agent.get(`/api/clients/${sol.id}/pesquisas?kind=pos_venda&company_id=${dpi.company_id}`).expect(200)).body;
+    expect(respostas[0].score).toBe(8);
+    expect(respostas[0].answers.length).toBeGreaterThan(3);
+  });
+});

@@ -95,3 +95,30 @@ describe('importação da planilha de pesquisas', () => {
     await agent.post('/api/imports/preview').attach('file', Buffer.from('nada'), 'x.xlsx').expect(400);
   });
 });
+
+describe('perguntas da pesquisa', () => {
+  it('guarda cada pergunta com nota e comentário, e as etiquetas dos comentários', async () => {
+    const { agent, db } = await setup();
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Sheet1');
+    ws.addRow(['Name', 'Response Company Unit Name', 'Response Created At', 'Evaluation', 'Nps Comment', 'Ip', 'REPRESENTANTE', 'SERVIÇO', '.. Evaluation', '.. Comment', 'Atendimento Evaluation', 'Atendimento Comment', 'Férias entregues no prazo Evaluation', 'Férias entregues no prazo Comment', 'Comunicação']);
+    ws.addRow(['SOL NASCENTE NATAL LTDA', 'Pós Vendas - RUI CADETE', '2026-12-20 10:00:00', '7', 'Ok', '1.2.3.4', 'Maria', 'Contábil', '', '', '9', '', 'N/A', 'Não usamos', 'COMPLAINT: Demora no retorno']);
+    const file = Buffer.from(await wb.xlsx.writeBuffer());
+    const preview = (await agent.post('/api/imports/preview').attach('file', file, 'export.xlsx').expect(200)).body;
+    const body = {
+      surveys: preview.surveys.map(({ name, kind, company_id }: { name: string; kind: string; company_id: number | null }) => ({ name, kind, company_id })),
+      names: [], // o nome já é reconhecido: nada a conciliar
+    };
+    await agent.post(`/api/imports/${preview.token}/commit`).send(body).expect(200);
+
+    const sol = (db.prepare("SELECT client_id FROM client_aliases WHERE name = 'SOL NASCENTE NATAL LTDA'").get() as { client_id: number }).client_id;
+    const rc = (db.prepare("SELECT id FROM companies WHERE code = 'RC'").get() as { id: number }).id;
+    const list = (await agent.get(`/api/clients/${sol}/pesquisas?kind=pos_venda&company_id=${rc}`).expect(200)).body;
+    const resp = list.find((r: { responded_at: string }) => r.responded_at.startsWith('2026-12-20'));
+    expect(resp.answers).toEqual([
+      expect.objectContaining({ kind: 'nota', question: 'Atendimento', score: 9, answer: null }),
+      expect.objectContaining({ kind: 'nota', question: 'Férias entregues no prazo', score: null, answer: 'N/A · Não usamos' }),
+      expect.objectContaining({ kind: 'etiqueta', question: 'Reclamação · Comunicação', answer: 'Demora no retorno' }),
+    ]);
+  });
+});

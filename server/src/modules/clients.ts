@@ -104,6 +104,30 @@ export function clientsRouter(db: DB) {
     });
   });
 
+  // ---------- Pesquisas: respostas completas (janela da nota) ----------
+
+  /** Respostas de um tipo de pesquisa de uma empresa, com cada pergunta (a mais recente primeiro). */
+  r.get('/:id/pesquisas', (req, res) => {
+    const client = clientRow(db, idParam(req));
+    const q = z
+      .object({ kind: z.enum(['nps', 'pos_venda']), company_id: z.preprocess((v) => (v === '' || v === undefined || v === 'null' ? null : Number(v)), z.number().int().positive().nullable()) })
+      .parse(req.query);
+    const responses = db
+      .prepare(
+        `SELECT r.id, r.respondent_company, r.respondent_name, r.responded_at, r.year, r.score, r.comment, s.name AS survey_name
+           FROM responses r JOIN surveys s ON s.id = r.survey_id
+          WHERE r.client_id = ? AND s.kind = ? AND s.company_id IS ?
+          ORDER BY r.responded_at DESC, r.id DESC`,
+      )
+      .all(client.id, q.kind, q.company_id) as { id: number }[];
+    const answers = responses.length
+      ? (db
+          .prepare(`SELECT response_id, kind, question, score, answer FROM response_answers WHERE response_id IN (${responses.map(() => '?').join(',')}) ORDER BY position`)
+          .all(...responses.map((x) => x.id)) as { response_id: number }[])
+      : [];
+    res.json(responses.map((x) => ({ ...x, answers: answers.filter((a) => a.response_id === x.id) })));
+  });
+
   // ---------- Particularidades (checklist) ----------
 
   interface ParticularityRow {

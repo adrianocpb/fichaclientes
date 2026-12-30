@@ -1,4 +1,4 @@
-import { LayoutList, LogOut, Menu, Search, Settings, Upload, X, type LucideIcon } from 'lucide-react';
+import { LayoutList, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, Settings, Upload, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
@@ -24,53 +24,83 @@ const initials = (name = '') =>
     .map((p) => p[0]!.toUpperCase())
     .join('');
 
-function NavItem({ to, icon: Icon, label, end }: { to: string; icon: LucideIcon; label: string; end?: boolean }) {
+function NavItem({ to, icon: Icon, label, end, mini }: { to: string; icon: LucideIcon; label: string; end?: boolean; mini?: boolean }) {
   return (
     <NavLink
       to={to}
       end={end}
+      title={mini ? label : undefined}
+      aria-label={mini ? label : undefined}
       className={({ isActive }) =>
-        `flex h-[38px] items-center gap-3 rounded-md px-3 text-[15px] transition ${
+        `flex h-[38px] items-center gap-3 rounded-md text-[15px] transition ${mini ? 'justify-center' : 'px-3'} ${
           isActive ? 'bg-action font-medium text-on-action shadow-action' : 'text-body hover:bg-hover'
         }`
       }
     >
       <Icon size={20} strokeWidth={1.75} aria-hidden />
-      {label}
+      {!mini && label}
     </NavLink>
   );
 }
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({ onNavigate, mini = false, onToggle }: { onNavigate?: () => void; mini?: boolean; onToggle?: () => void }) {
   const { user, logout } = useAuth();
+  const group = (label: string, first = false) =>
+    mini ? <hr className={`mx-2 border-line ${first ? 'my-2 border-transparent' : 'my-3'}`} /> : <p className={`eyebrow px-3 pb-1 text-muted ${first ? 'pt-2' : 'pt-5'}`}>{label}</p>;
   return (
     <div className="flex h-full flex-col" onClick={(e) => (e.target as HTMLElement).closest('a') && onNavigate?.()}>
-      <NavLink to="/" className="flex h-16 items-center px-6" aria-label={`${APP_NAME}: carteira`}>
-        <Brand />
-      </NavLink>
-      <nav className="flex flex-1 flex-col gap-1 px-4 pt-2" aria-label="Menu principal">
-        <p className="eyebrow px-3 pt-2 pb-1 text-muted">Clientes</p>
-        <NavItem to="/" end icon={LayoutList} label="Carteira" />
-        {user?.role !== 'colaborador' && <NavItem to="/importar" icon={Upload} label="Importar pesquisas" />}
+      <div className={`flex h-16 items-center ${mini ? 'justify-center' : 'justify-between pr-3 pl-6'}`}>
+        <NavLink to="/" aria-label={`${APP_NAME}: carteira`} title={mini ? APP_NAME : undefined}>
+          {mini ? <img src="/rcplus.svg" alt="RC+" className="h-5 w-auto" /> : <Brand />}
+        </NavLink>
+        {onToggle && !mini && (
+          <button className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink" onClick={onToggle} aria-label="Recolher menu" title="Recolher menu">
+            <PanelLeftClose size={18} strokeWidth={1.75} />
+          </button>
+        )}
+      </div>
+      <nav className={`flex flex-1 flex-col gap-1 pt-2 ${mini ? 'px-3' : 'px-4'}`} aria-label="Menu principal">
+        {group('Clientes', true)}
+        <NavItem mini={mini} to="/" end icon={LayoutList} label="Carteira" />
+        {user?.role !== 'colaborador' && <NavItem mini={mini} to="/importar" icon={Upload} label="Importar pesquisas" />}
         {user?.role === 'admin' && (
           <>
-            <p className="eyebrow px-3 pt-5 pb-1 text-muted">Configuração</p>
-            <NavItem to="/admin" icon={Settings} label="Administração" />
+            {group('Configuração')}
+            <NavItem mini={mini} to="/admin" icon={Settings} label="Administração" />
           </>
         )}
       </nav>
-      <div className="m-4 flex items-center gap-3 rounded-md bg-paper p-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-action text-[13px] font-semibold text-on-action" aria-hidden>
-          {initials(user?.name)}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="h-item block truncate">{user?.name}</span>
-          <span className="sub block">{user && ROLE_LABEL[user.role]}</span>
-        </span>
-        <button className="rounded-md p-2 text-muted hover:bg-white hover:text-ink" onClick={logout} aria-label="Sair" title="Sair">
-          <LogOut size={18} strokeWidth={1.75} />
+      {onToggle && mini && (
+        <button className="mx-auto mb-2 rounded-md p-2 text-muted hover:bg-hover hover:text-ink" onClick={onToggle} aria-label="Expandir menu" title="Expandir menu">
+          <PanelLeftOpen size={20} strokeWidth={1.75} />
         </button>
-      </div>
+      )}
+      {mini ? (
+        <div className="mb-4 flex flex-col items-center gap-2">
+          <span
+            className="flex size-9 items-center justify-center rounded-full bg-action text-[13px] font-semibold text-on-action"
+            title={`${user?.name ?? ''} · ${user ? ROLE_LABEL[user.role] : ''}`}
+          >
+            {initials(user?.name)}
+          </span>
+          <button className="rounded-md p-2 text-muted hover:bg-hover hover:text-ink" onClick={logout} aria-label="Sair" title="Sair">
+            <LogOut size={18} strokeWidth={1.75} />
+          </button>
+        </div>
+      ) : (
+        <div className="m-4 flex items-center gap-3 rounded-md bg-paper p-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-action text-[13px] font-semibold text-on-action" aria-hidden>
+            {initials(user?.name)}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="h-item block truncate">{user?.name}</span>
+            <span className="sub block">{user && ROLE_LABEL[user.role]}</span>
+          </span>
+          <button className="rounded-md p-2 text-muted hover:bg-white hover:text-ink" onClick={logout} aria-label="Sair" title="Sair">
+            <LogOut size={18} strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -115,14 +145,20 @@ function QuickSearch() {
 
 export function Layout() {
   const [open, setOpen] = useState(false);
+  // Menu recolhido (só ícones): a escolha fica salva neste navegador.
+  const [mini, setMini] = useState(() => localStorage.getItem('fc:menu') === 'mini');
+  const toggle = () => {
+    setMini(!mini);
+    localStorage.setItem('fc:menu', mini ? 'full' : 'mini');
+  };
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname]);
 
   return (
-    <div className="min-h-full lg:pl-[260px]">
+    <div className={`min-h-full transition-[padding] ${mini ? 'lg:pl-[76px]' : 'lg:pl-[260px]'}`}>
       {/* Menu lateral fixo (telas grandes) */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[260px] bg-white shadow-card lg:block">
-        <Sidebar />
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden bg-white shadow-card transition-[width] lg:block ${mini ? 'w-[76px]' : 'w-[260px]'}`}>
+        <Sidebar mini={mini} onToggle={toggle} />
       </aside>
 
       {/* Menu em gaveta (telas pequenas) */}

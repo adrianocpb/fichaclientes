@@ -3,8 +3,9 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Lightbulb, Penc
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Card, Chip, CompanyTag, ErrorBox, Modal, PageHeader, SignalBar, Spinner, Tabs } from '../components/ui';
-import { api, type ClientDetail, type Indicator, type Particularidades, type Settings, type SignalRow } from '../lib/api';
+import { api, type ClientDetail, type Color, type Indicator, type Particularidades, type Settings, type SignalRow } from '../lib/api';
 import { countParticularidades, ParticularidadesTab } from './Particularidades';
+import { PesquisaModal, type PesquisaAlvo } from './PesquisaModal';
 import { fmtDate, fmtDateTime, fmtScore, HEALTH_LABEL, NPS_LABEL } from '../lib/format';
 import { buildResumo, type ResumoItem } from '../lib/resumo';
 
@@ -26,6 +27,7 @@ export function FichaPage() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/catalog/settings') });
   const parts = useQuery({ queryKey: ['particularidades', id], queryFn: () => api.get<Particularidades>(`/clients/${id}/particularidades`) });
   const [editing, setEditing] = useState<Indicator | null>(null);
+  const [pesquisa, setPesquisa] = useState<PesquisaAlvo | null>(null);
   const [allResponses, setAllResponses] = useState(false);
   const saved = useSavedList();
   const aba = (['ficha', 'particularidades', 'historico'].includes(params.get('aba') ?? '') ? params.get('aba') : 'ficha') as Aba;
@@ -123,11 +125,15 @@ export function FichaPage() {
             <span className="text-lg text-muted"> de {c.signals.length} sinais</span>
           </span>
         </Kpi>
-        <Kpi label={`NPS ${c.nps?.year ?? ''}`} hint={c.nps ? `${NPS_LABEL[c.nps.class]} · ${c.nps.count} ${c.nps.count === 1 ? 'resposta' : 'respostas'}` : 'sem resposta'}>
-          <span className={`kpi t-${c.nps?.color ?? 'neutro'}`}>{fmtScore(c.nps?.average)}</span>
+        <Kpi label="NPS" hint={c.nps_by_company.length ? 'clique para ver a pesquisa' : 'sem resposta'}>
+          <ScoreLines
+            items={c.nps_by_company.map((n) => ({ key: n.company_id, code: n.company_code, value: n.average, color: n.color, open: () => setPesquisa({ kind: 'nps', score: n }) }))}
+          />
         </Kpi>
-        <Kpi label="Pós-venda" hint={c.pos_venda ? `última, em ${fmtDate(c.pos_venda.last_date)}` : 'sem resposta'}>
-          <span className={`kpi t-${c.pos_venda?.color ?? 'neutro'}`}>{fmtScore(c.pos_venda?.last_score)}</span>
+        <Kpi label="Pós-venda" hint={c.pos_by_company.length ? 'última de cada empresa' : 'sem resposta'}>
+          <ScoreLines
+            items={c.pos_by_company.map((p) => ({ key: p.company_id, code: p.company_code, value: p.last_score, color: p.color, open: () => setPesquisa({ kind: 'pos_venda', score: p }) }))}
+          />
         </Kpi>
         <Kpi
           label="Ficha preenchida"
@@ -276,67 +282,45 @@ export function FichaPage() {
               </h2>
               <p className="sub">Vem da importação das pesquisas; não é editável aqui.</p>
             </div>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-4">
-              <Card title="NPS por ano" subtitle="Pesquisa anual: média das respostas de cada ano" bodyClassName="">
-                {npsYears.length > 0 ? (
-                  <table className="w-full border-separate border-spacing-0">
-                    <thead>
-                      <tr className="bg-[#f7f7f5]">
-                        <th className="th border-t">Ano</th>
-                        <th className="th border-t">Média</th>
-                        <th className="th border-t">Respostas</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {npsYears.map((y) => {
-                        const rs = nps.filter((r) => r.year === y && r.score !== null);
-                        const avg = rs.length ? Math.round((rs.reduce((sum, r) => sum + r.score!, 0) / rs.length) * 10) / 10 : null;
-                        return (
-                          <tr key={y}>
-                            <td className="td font-medium text-ink">{y}</td>
-                            <td className="td">
-                              <Chip color={scoreColorOf(avg)}>{fmtScore(avg)}</Chip>
-                            </td>
-                            <td className="td">{rs.length}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                ) : (
-                  <p className="px-6 pb-6 text-muted">Ainda sem resposta na pesquisa anual.</p>
-                )}
-              </Card>
-              <Card title="Pós-venda" subtitle="Últimas respostas" bodyClassName="">
-                {posV.length > 0 ? (
-                  <table className="w-full border-separate border-spacing-0">
-                    <thead>
-                      <tr className="bg-[#f7f7f5]">
-                        <th className="th border-t">Data</th>
-                        <th className="th border-t">Nota</th>
-                        <th className="th border-t">Comentário</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {posV.slice(0, 3).map((r) => (
-                        <tr key={r.id}>
-                          <td className="td whitespace-nowrap">
-                            {fmtDate(r.responded_at)}
-                            {r.company_code && <span className="sub block">{r.company_code}</span>}
-                          </td>
-                          <td className="td">
-                            <Chip color={scoreColorOf(r.score)}>{fmtScore(r.score)}</Chip>
-                          </td>
-                          <td className="td">{r.comment ?? '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <p className="px-6 pb-6 text-muted">Ainda sem resposta de pós-venda.</p>
-                )}
-              </Card>
-            </div>
+            {c.nps_by_company.length + c.pos_by_company.length === 0 ? (
+              <p className="card px-6 py-5 text-muted">Ainda sem resposta de NPS ou de pós-venda.</p>
+            ) : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))] gap-4">
+                {c.nps_by_company.map((n) => {
+                  const anos = npsYears
+                    .map((y) => {
+                      const rs = nps.filter((r) => r.year === y && r.company_code === n.company_code && r.score !== null);
+                      return { y, avg: rs.length ? Math.round((rs.reduce((sum, r) => sum + r.score!, 0) / rs.length) * 10) / 10 : null };
+                    })
+                    .filter((x) => x.avg !== null && x.y !== n.year);
+                  return (
+                    <ScoreCard
+                      key={`nps-${n.company_id}`}
+                      title={`NPS · ${n.company_name ?? 'sem empresa'}`}
+                      value={fmtScore(n.average)}
+                      color={n.color}
+                      detail={`${NPS_LABEL[n.class]} · média de ${n.count} ${n.count === 1 ? 'resposta' : 'respostas'} em ${n.year}`}
+                      extra={anos.length ? `Anos anteriores: ${anos.map((x) => `${x.y}: ${fmtScore(x.avg)}`).join(' · ')}` : undefined}
+                      onOpen={() => setPesquisa({ kind: 'nps', score: n })}
+                    />
+                  );
+                })}
+                {c.pos_by_company.map((p) => {
+                  const last = posV.find((r) => r.company_code === p.company_code);
+                  return (
+                    <ScoreCard
+                      key={`pos-${p.company_id}`}
+                      title={`Pós-venda · ${p.company_name ?? 'sem empresa'}`}
+                      value={fmtScore(p.last_score)}
+                      color={p.color}
+                      detail={`Última resposta, em ${fmtDate(p.last_date)}`}
+                      extra={last?.comment ? `“${last.comment}”` : undefined}
+                      onOpen={() => setPesquisa({ kind: 'pos_venda', score: p })}
+                    />
+                  );
+                })}
+              </div>
+            )}
             {c.responses.length > 0 && (
               <div>
                 <button className="btn-ghost" onClick={() => setAllResponses(!allResponses)} aria-expanded={allResponses}>
@@ -391,8 +375,50 @@ export function FichaPage() {
         </>
       )}
 
+      {pesquisa && <PesquisaModal clientId={c.id} alvo={pesquisa} onClose={() => setPesquisa(null)} />}
       {editing && <EditIndicator client={c} indicator={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
     </div>
+  );
+}
+
+/** Notas por empresa dentro de um indicador do topo: cada linha abre a pesquisa. */
+function ScoreLines({ items }: { items: { key: number | null; code: string | null; value: number | null; color: Color; open: () => void }[] }) {
+  if (!items.length) return <span className="kpi text-muted">—</span>;
+  if (items.length === 1) {
+    const it = items[0];
+    return (
+      <button className={`kpi rounded-md px-1 -mx-1 text-left hover:bg-hover t-${it.color}`} onClick={it.open} title="Ver a pesquisa">
+        {fmtScore(it.value)}
+        {it.code && <span className="ml-2 text-[15px] font-medium text-muted">{it.code}</span>}
+      </button>
+    );
+  }
+  return (
+    <span className="-mx-1 flex flex-col">
+      {items.map((it) => (
+        <button key={it.key ?? 'x'} className="flex items-baseline justify-between gap-3 rounded-md px-1 py-0.5 text-left hover:bg-hover" onClick={it.open} title="Ver a pesquisa">
+          <span className="text-[13px] font-medium text-muted">{it.code ?? '—'}</span>
+          <span className={`text-[22px] leading-8 font-medium t-${it.color}`}>{fmtScore(it.value)}</span>
+        </button>
+      ))}
+    </span>
+  );
+}
+
+function ScoreCard({ title, value, color, detail, extra, onOpen }: { title: string; value: string; color: Color; detail: string; extra?: string; onOpen: () => void }) {
+  return (
+    <button onClick={onOpen} className="card group flex flex-col gap-2 p-5 text-left transition hover:shadow-pop focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action">
+      <span className="h-item">{title}</span>
+      <span className="flex items-center gap-3">
+        <span className={`flex size-14 items-center justify-center rounded-md text-[22px] font-semibold c-${color}`}>{value}</span>
+        <span className="sub">{detail}</span>
+      </span>
+      {extra && <span className="sub line-clamp-2">{extra}</span>}
+      <span className="mt-auto flex items-center gap-1 pt-1 text-[13px] font-medium text-ink group-hover:underline">
+        Ver pesquisa completa
+        <ChevronRight size={14} />
+      </span>
+    </button>
   );
 }
 

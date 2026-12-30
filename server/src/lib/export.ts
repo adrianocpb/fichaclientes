@@ -20,7 +20,23 @@ export async function carteiraWorkbook(clients: ClientSummary[], indicators: Ind
   const ws = wb.addWorksheet('Carteira', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
   const inds = indicators.filter((i) => i.active);
 
-  const header = ['Cliente', 'Código PAM', 'Saúde', 'Sinais de saída', 'Empresas', 'NPS (média)', 'Pós-venda (última)', ...inds.map((i) => i.name), 'Ficha preenchida', 'Razões sociais', 'Link da ficha'];
+  // Uma coluna por empresa que tem pesquisa (NPS RC, NPS DPI, Pós-venda RC…), na ordem das empresas.
+  const codesOf = (pick: (c: ClientSummary) => { company_code: string | null }[]) => [...new Set(clients.flatMap((c) => pick(c).map((x) => x.company_code ?? '—')))];
+  const npsCodes = codesOf((c) => c.nps_by_company);
+  const posCodes = codesOf((c) => c.pos_by_company);
+  const header = [
+    'Cliente',
+    'Código PAM',
+    'Saúde',
+    'Sinais de saída',
+    'Empresas',
+    ...npsCodes.map((code) => `NPS ${code} (média)`),
+    ...posCodes.map((code) => `Pós-venda ${code} (última)`),
+    ...inds.map((i) => i.name),
+    'Ficha preenchida',
+    'Razões sociais',
+    'Link da ficha',
+  ];
   ws.addRow(header);
   ws.getRow(1).font = { bold: true };
   ws.getRow(1).alignment = { vertical: 'middle', wrapText: true };
@@ -34,8 +50,14 @@ export async function carteiraWorkbook(clients: ClientSummary[], indicators: Ind
       { value: HEALTH[c.health], color: c.health },
       { value: c.signals_count, color: c.signals_color },
       { value: c.companies.map((co) => co.code).join(' · ') || null },
-      { value: c.nps ? c.nps.average : null, color: c.nps?.color ?? 'neutro' },
-      { value: c.pos_venda?.last_score ?? null, color: c.pos_venda?.color ?? 'neutro' },
+      ...npsCodes.map((code): Cell => {
+        const x = c.nps_by_company.find((n) => (n.company_code ?? '—') === code);
+        return { value: x?.average ?? null, color: x?.color ?? 'neutro' };
+      }),
+      ...posCodes.map((code): Cell => {
+        const x = c.pos_by_company.find((n) => (n.company_code ?? '—') === code);
+        return { value: x?.last_score ?? null, color: x?.color ?? 'neutro' };
+      }),
       ...inds.map((i): Cell => {
         const v = c.values[String(i.id)];
         if (i.kind === 'text') return { value: v?.text ?? null };
@@ -60,7 +82,7 @@ export async function carteiraWorkbook(clients: ClientSummary[], indicators: Ind
 
   const pctCol = header.indexOf('Ficha preenchida') + 1;
   ws.getColumn(pctCol).numFmt = '0%';
-  ws.getColumn(header.indexOf('NPS (média)') + 1).numFmt = '0.0';
+  header.forEach((h, i) => h.startsWith('NPS ') && (ws.getColumn(i + 1).numFmt = '0.0'));
   ws.columns.forEach((col, i) => {
     col.width = i === 0 ? 34 : header[i] === 'Razões sociais' ? 50 : header[i] === 'Link da ficha' ? 40 : Math.max(12, Math.min(28, header[i].length + 2));
   });

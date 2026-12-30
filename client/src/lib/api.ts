@@ -115,6 +115,35 @@ export interface Company {
   active?: number;
 }
 
+export interface CompanyScore extends Score {
+  company_id: number | null;
+  company_code: string | null;
+  company_name: string | null;
+}
+export interface PosVendaScore extends CompanyScore {
+  last_score: number | null;
+  last_date: string | null;
+}
+
+/** Uma resposta completa de pesquisa, com as perguntas (janela da nota). */
+export interface SurveyAnswer {
+  kind: 'nota' | 'texto' | 'etiqueta';
+  question: string;
+  score: number | null;
+  answer: string | null;
+}
+export interface SurveyResponse {
+  id: number;
+  respondent_company: string;
+  respondent_name: string | null;
+  responded_at: string;
+  year: number;
+  score: number | null;
+  comment: string | null;
+  survey_name: string;
+  answers: SurveyAnswer[];
+}
+
 export interface ClientSummary {
   id: number;
   name: string;
@@ -126,8 +155,12 @@ export interface ClientSummary {
   companies: Company[];
   aliases: { id: number; name: string }[];
   values: Record<string, Value>;
-  nps: Score | null;
-  pos_venda: (Score & { last_score: number | null; last_date: string | null }) | null;
+  /** NPS do ano por empresa; `nps` é a pior (conta na saúde e na ordenação). */
+  nps_by_company: CompanyScore[];
+  nps: CompanyScore | null;
+  /** Última nota de pós-venda por empresa; `pos_venda` é a pior. */
+  pos_by_company: PosVendaScore[];
+  pos_venda: PosVendaScore | null;
   signals_count: number;
   signals_color: Color;
   health: Color;

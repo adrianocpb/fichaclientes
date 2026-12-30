@@ -79,8 +79,8 @@ export function CarteiraPage() {
       { key: 'saude', label: 'Saúde', first: 'desc', value: (c) => (c.health === 'neutro' ? null : RANK[c.health]) },
       { key: 'sinais', label: 'Sinais', first: 'desc', value: (c) => c.signals_count },
       { key: 'empresas', label: 'Empresas', first: 'asc', value: (c) => c.companies.map((co) => co.code).join(' ') || null },
-      { key: 'nps', label: 'NPS', first: 'asc', value: (c) => c.nps?.average ?? null },
-      { key: 'pos', label: 'Pós-venda', first: 'asc', value: (c) => c.pos_venda?.last_score ?? null },
+      { key: 'nps', label: 'NPS', title: 'Média do ano por empresa; ordena pela pior', first: 'asc', value: (c) => c.nps?.average ?? null },
+      { key: 'pos', label: 'Pós-venda', title: 'Última nota de cada empresa; ordena pela pior', first: 'asc', value: (c) => c.pos_venda?.last_score ?? null },
       ...optionInds.map(
         (i): Column => ({
           key: `i${i.id}`,
@@ -152,7 +152,8 @@ export function CarteiraPage() {
 
   const active = (list.data?.clients ?? []).filter((c) => c.active);
   const complete = active.filter((c) => c.completeness.total && c.completeness.filled >= c.completeness.total).length;
-  const pos = active.filter((c) => c.pos_venda).map((c) => c.pos_venda!.average);
+  // Média das últimas notas de pós-venda (uma por empresa de cada cliente).
+  const pos = active.flatMap((c) => c.pos_by_company.map((p) => p.last_score)).filter((n): n is number => n !== null);
   const posAvg = pos.length ? pos.reduce((s, n) => s + n, 0) / pos.length : null;
   const riskHigh = risco ? active.filter((c) => c.values[String(risco.id)]?.color === 'vermelho').length : 0;
   const exitRed = active.filter((c) => c.signals_color === 'vermelho').length;
@@ -167,7 +168,7 @@ export function CarteiraPage() {
   const tiles: { label: string; value: string; color: Color; hint: string; filter?: [string, string] }[] = [
     { label: 'No vermelho do radar', value: String(exitRed), color: exitRed ? 'vermelho' : 'verde', hint: '3 sinais de saída ou mais', filter: ['sinais', 'vermelho'] },
     { label: `NPS ${list.data!.nps_year}`, value: pNps === null ? '—' : String(pNps), color: npsPortfolioColor(pNps), hint: 'da carteira, de −100 a 100' },
-    { label: 'Pós-venda', value: fmtScore(posAvg === null ? null : Math.round(posAvg * 10) / 10), color: posAvg === null ? 'neutro' : posAvg >= 9 ? 'verde' : posAvg >= 7 ? 'amarelo' : 'vermelho', hint: 'nota média, de 0 a 10' },
+    { label: 'Pós-venda', value: fmtScore(posAvg === null ? null : Math.round(posAvg * 10) / 10), color: posAvg === null ? 'neutro' : posAvg >= 9 ? 'verde' : posAvg >= 7 ? 'amarelo' : 'vermelho', hint: 'média das últimas notas, de 0 a 10' },
     { label: 'Risco do negócio alto', value: String(riskHigh), color: riskHigh ? 'amarelo' : 'verde', hint: 'perfil exige mais cuidado', filter: risco ? [`i${risco.id}`, String(risco.options.find((o) => o.color === 'vermelho')?.id ?? '')] : undefined },
     { label: 'Fichas completas', value: `${pct}%`, color: pct >= 90 ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho', hint: `${complete} de ${active.length} clientes ativos`, filter: ['ficha', 'incompletas'] },
   ];
@@ -369,8 +370,12 @@ export function CarteiraPage() {
                     <td className="td">
                       <span className="flex flex-wrap gap-1">{c.companies.length ? c.companies.map((co) => <CompanyTag key={co.id} code={co.code} />) : <span className="text-muted">—</span>}</span>
                     </td>
-                    <td className="td">{c.nps ? <span className={`chip c-${c.nps.color}`}>{fmtScore(c.nps.average)}</span> : <span className="text-muted">—</span>}</td>
-                    <td className="td">{c.pos_venda ? <span className={`chip c-${c.pos_venda.color}`}>{fmtScore(c.pos_venda.last_score)}</span> : <span className="text-muted">—</span>}</td>
+                    <td className="td">
+                      <PerCompany multi={c.nps_by_company.length > 1} items={c.nps_by_company.map((n) => ({ code: n.company_code, value: n.average, color: n.color }))} />
+                    </td>
+                    <td className="td">
+                      <PerCompany multi={c.pos_by_company.length > 1} items={c.pos_by_company.map((p) => ({ code: p.company_code, value: p.last_score, color: p.color }))} />
+                    </td>
                     {optionInds.map((i) => {
                       const v = c.values[String(i.id)];
                       return <td key={i.id} className="td">{v?.label ? <span className={`chip c-${v.color}`}>{v.label}</span> : <span className="text-muted">—</span>}</td>;
@@ -428,5 +433,20 @@ export function CarteiraPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Nota de cada empresa (RC 9 · DPI 6); com uma empresa só, mostra só a nota. */
+function PerCompany({ items, multi }: { items: { code: string | null; value: number | null; color: Color }[]; multi: boolean }) {
+  if (!items.length) return <span className="text-muted">—</span>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {items.map((it, i) => (
+        <span key={i} className={`chip c-${it.color}`} title={it.code ?? undefined}>
+          {multi && it.code && <span className="font-normal opacity-80">{it.code}</span>}
+          {fmtScore(it.value)}
+        </span>
+      ))}
+    </span>
   );
 }

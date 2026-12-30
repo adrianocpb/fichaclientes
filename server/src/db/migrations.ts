@@ -225,4 +225,21 @@ CREATE TABLE client_particularities (
 );
 `,
   },
+  {
+    // Detalhe de cada resposta: as perguntas da pesquisa com nota e comentário, e a classificação
+    // dos comentários feita na ferramenta de pesquisa (elogio, reclamação, sugestão).
+    id: '005_respostas_detalhe',
+    sql: `
+CREATE TABLE response_answers (
+  id INTEGER PRIMARY KEY,
+  response_id INTEGER NOT NULL REFERENCES responses(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('nota', 'texto', 'etiqueta')),
+  question TEXT NOT NULL,
+  score REAL,
+  answer TEXT
+);
+CREATE INDEX response_answers_response ON response_answers(response_id, position);
+`,
+  },
 ];

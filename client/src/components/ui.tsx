@@ -114,18 +114,24 @@ export function Modal({
   title: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
   useEffect(() => {
     if (!open) return;
+    // Trava a rolagem da página por trás enquanto a janela está aberta.
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, onClose]);
   if (!open) return null;
-  const width = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl' }[size];
+  const width = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-4xl' }[size];
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0e0e0e]/50 p-4 sm:p-10">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0e0e0e]/35 p-4 backdrop-blur-[6px] sm:p-10">
       <div className="fixed inset-0" onClick={onClose} />
       <div className={`relative w-full ${width} rounded-lg bg-white shadow-pop`} role="dialog" aria-modal="true">
         <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3">
