@@ -24,7 +24,7 @@ interface DemoClient {
   signals?: [number, string][];
   nps?: number[];
   pos?: number[];
-  /** Pós-venda da Rui Cadete (o `pos` é da DPI). */
+  /** Pós-venda da Rui Cadete de um cliente que também tem o da DPI (`pos`). */
   posRc?: number[];
 }
 
@@ -218,10 +218,12 @@ export function seedDemo(db: DB) {
       const r = respIns.run(npsSurvey, id, alias, normalizeName(alias), `Contato ${i + 1}`, at, at, 2026, score, score >= 9 ? 'Confiança no trabalho da equipe.' : 'Pode melhorar o prazo de retorno.');
       addAnswers(r.lastInsertRowid, QUESTIONS.nps, score, ci + i);
     });
+    // Pós-venda da DPI para quem tem DPI; senão, da Rui Cadete (coerente com as empresas do cliente).
+    const posOf = c.companies.includes('DPI') ? { survey: posSurvey, questions: QUESTIONS.posDpi } : { survey: posRcSurvey, questions: QUESTIONS.posRc };
     (c.pos ?? []).forEach((score, i) => {
       const at = `2026-${String(9 + i).padStart(2, '0')}-${String(5 + ci).padStart(2, '0')}T15:00:00`;
-      const r = respIns.run(posSurvey, id, alias, normalizeName(alias), `Contato ${i + 1}`, at, at, 2026, score, score >= 9 ? 'Atendimento atencioso e proativo.' : 'Processos dependem de uma pessoa só.');
-      addAnswers(r.lastInsertRowid, QUESTIONS.posDpi, score, ci + i + 2);
+      const r = respIns.run(posOf.survey, id, alias, normalizeName(alias), `Contato ${i + 1}`, at, at, 2026, score, score >= 9 ? 'Atendimento atencioso e proativo.' : 'Processos dependem de uma pessoa só.');
+      addAnswers(r.lastInsertRowid, posOf.questions, score, ci + i + 2);
     });
     (c.posRc ?? []).forEach((score, i) => {
       const at = `2026-10-0${1 + i}T09:00:00`;

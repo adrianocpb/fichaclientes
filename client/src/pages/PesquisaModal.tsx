@@ -82,6 +82,25 @@ export function PesquisaModal({ clientId, alvo, onClose }: { clientId: number; a
           )}
 
           <Resposta r={current} colorOf={colorOf} />
+
+          <details className="sub border-t border-line pt-4">
+            <summary className="cursor-pointer font-medium text-body">De onde vêm esses dados?</summary>
+            <ul className="mt-2 flex list-disc flex-col gap-1 pl-5">
+              <li>
+                <strong className="font-medium text-body">Nota geral:</strong> coluna “Evaluation” da planilha. É a pergunta principal da pesquisa, a mesma que a ferramenta usa para classificar
+                promotor, neutro e detrator (coluna “Nps Status”). O texto dessa pergunta não vem na exportação.
+              </li>
+              <li>
+                <strong className="font-medium text-body">Comentário em destaque:</strong> coluna “Nps Comment”, o comentário da pergunta principal.
+              </li>
+              <li>
+                <strong className="font-medium text-body">Perguntas:</strong> colunas “&lt;pergunta&gt; Evaluation” (nota) e “&lt;pergunta&gt; Comment” (comentário daquela pergunta), na ordem da planilha.
+              </li>
+              <li>
+                <strong className="font-medium text-body">Comentários classificados:</strong> colunas como “Comunicação” e “Conhecimento Técnico”, em que a ferramenta marca elogio, reclamação ou sugestão.
+              </li>
+            </ul>
+          </details>
         </div>
       )}
     </Modal>

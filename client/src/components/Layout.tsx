@@ -43,21 +43,16 @@ function NavItem({ to, icon: Icon, label, end, mini }: { to: string; icon: Lucid
   );
 }
 
-function Sidebar({ onNavigate, mini = false, onToggle }: { onNavigate?: () => void; mini?: boolean; onToggle?: () => void }) {
+function Sidebar({ onNavigate, mini = false }: { onNavigate?: () => void; mini?: boolean }) {
   const { user, logout } = useAuth();
   const group = (label: string, first = false) =>
     mini ? <hr className={`mx-2 border-line ${first ? 'my-2 border-transparent' : 'my-3'}`} /> : <p className={`eyebrow px-3 pb-1 text-muted ${first ? 'pt-2' : 'pt-5'}`}>{label}</p>;
   return (
     <div className="flex h-full flex-col" onClick={(e) => (e.target as HTMLElement).closest('a') && onNavigate?.()}>
-      <div className={`flex h-16 items-center ${mini ? 'justify-center' : 'justify-between pr-3 pl-6'}`}>
+      <div className={`flex h-16 items-center ${mini ? 'justify-center' : 'px-6'}`}>
         <NavLink to="/" aria-label={`${APP_NAME}: carteira`} title={mini ? APP_NAME : undefined}>
           {mini ? <img src="/rcplus.svg" alt="RC+" className="h-5 w-auto" /> : <Brand />}
         </NavLink>
-        {onToggle && !mini && (
-          <button className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink" onClick={onToggle} aria-label="Recolher menu" title="Recolher menu">
-            <PanelLeftClose size={18} strokeWidth={1.75} />
-          </button>
-        )}
       </div>
       <nav className={`flex flex-1 flex-col gap-1 pt-2 ${mini ? 'px-3' : 'px-4'}`} aria-label="Menu principal">
         {group('Clientes', true)}
@@ -70,11 +65,6 @@ function Sidebar({ onNavigate, mini = false, onToggle }: { onNavigate?: () => vo
           </>
         )}
       </nav>
-      {onToggle && mini && (
-        <button className="mx-auto mb-2 rounded-md p-2 text-muted hover:bg-hover hover:text-ink" onClick={onToggle} aria-label="Expandir menu" title="Expandir menu">
-          <PanelLeftOpen size={20} strokeWidth={1.75} />
-        </button>
-      )}
       {mini ? (
         <div className="mb-4 flex flex-col items-center gap-2">
           <span
@@ -158,7 +148,7 @@ export function Layout() {
     <div className={`min-h-full transition-[padding] ${mini ? 'lg:pl-[76px]' : 'lg:pl-[260px]'}`}>
       {/* Menu lateral fixo (telas grandes) */}
       <aside className={`fixed inset-y-0 left-0 z-30 hidden bg-white shadow-card transition-[width] lg:block ${mini ? 'w-[76px]' : 'w-[260px]'}`}>
-        <Sidebar mini={mini} onToggle={toggle} />
+        <Sidebar mini={mini} />
       </aside>
 
       {/* Menu em gaveta (telas pequenas) */}
@@ -180,6 +170,17 @@ export function Layout() {
             <button className="rounded-md p-2 text-ink hover:bg-hover lg:hidden" onClick={() => setOpen(true)} aria-label="Abrir menu">
               <Menu size={20} />
             </button>
+            {/* Recolher/expandir o menu: sempre no mesmo lugar, à esquerda da busca. */}
+            <button
+              className="hidden rounded-md p-2 text-muted hover:bg-hover hover:text-ink lg:block"
+              onClick={toggle}
+              aria-label={mini ? 'Expandir menu' : 'Recolher menu'}
+              title={mini ? 'Expandir menu' : 'Recolher menu'}
+              aria-expanded={!mini}
+            >
+              {mini ? <PanelLeftOpen size={20} strokeWidth={1.75} /> : <PanelLeftClose size={20} strokeWidth={1.75} />}
+            </button>
+            <span className="hidden h-6 w-px bg-line lg:block" aria-hidden />
             <QuickSearch />
           </div>
         </div>
