@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Lightbulb, Pencil, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Lightbulb, Pencil, Users } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Card, Chip, CompanyTag, ErrorBox, Modal, PageHeader, SignalBar, Spinner, Tabs } from '../components/ui';
@@ -617,6 +617,12 @@ function UnmarkModal({ client, signal, onClose, onDone }: { client: ClientDetail
 /** Resumo em texto, montado a partir do que está preenchido na ficha, com a interpretação de cada ponto. */
 function ResumoCard({ c }: { c: ClientDetail }) {
   const r = buildResumo(c);
+  // Recolhido, mostra só a frase principal; a escolha fica salva neste navegador e vale para todas as fichas.
+  const [open, setOpen] = useState(() => localStorage.getItem('fc:resumo') !== 'fechado');
+  const toggle = () => {
+    setOpen(!open);
+    localStorage.setItem('fc:resumo', open ? 'fechado' : 'aberto');
+  };
   const item = (it: ResumoItem, i: number) => (
     <li key={i} className="flex gap-2.5">
       <span className={`mt-[8px] size-1.5 shrink-0 rounded-full dot-${it.color}`} aria-hidden />
@@ -638,7 +644,17 @@ function ResumoCard({ c }: { c: ClientDetail }) {
       </div>
     );
   return (
-    <Card title="Resumo" subtitle="Leitura automática do que está preenchido na ficha">
+    <Card
+      title="Resumo"
+      subtitle={open ? 'Leitura automática do que está preenchido na ficha' : <span className={`font-medium t-${c.health}`}>{r.lead}</span>}
+      bodyClassName={open ? 'px-6 pb-6' : 'hidden'}
+      actions={
+        <button className="btn-ghost text-[13px]" onClick={toggle} aria-expanded={open}>
+          {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          {open ? 'Recolher' : 'Expandir'}
+        </button>
+      }
+    >
       <div className="flex flex-col gap-6">
         <div className={`rounded-md px-5 py-4 c-${c.health}`}>
           <p className="text-[17px] leading-6 font-medium">{r.lead}</p>

@@ -1,4 +1,4 @@
-import { LayoutList, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, Settings, Upload, X, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LayoutList, LogOut, Menu, Search, Settings, Upload, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
@@ -149,6 +149,16 @@ export function Layout() {
       {/* Menu lateral fixo (telas grandes) */}
       <aside className={`fixed inset-y-0 left-0 z-30 hidden bg-white shadow-card transition-[width] lg:block ${mini ? 'w-[76px]' : 'w-[260px]'}`}>
         <Sidebar mini={mini} />
+        {/* Bolinha na borda do menu: recolhe e expande. Acompanha a borda, sempre na altura do logo. */}
+        <button
+          className="absolute top-5 -right-3 flex size-6 items-center justify-center rounded-full border border-line-2 bg-white text-muted shadow-card transition hover:border-action hover:bg-action hover:text-on-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          onClick={toggle}
+          aria-label={mini ? 'Expandir menu' : 'Recolher menu'}
+          title={mini ? 'Expandir menu' : 'Recolher menu'}
+          aria-expanded={!mini}
+        >
+          {mini ? <ChevronRight size={14} strokeWidth={2.25} /> : <ChevronLeft size={14} strokeWidth={2.25} />}
+        </button>
       </aside>
 
       {/* Menu em gaveta (telas pequenas) */}
@@ -170,17 +180,6 @@ export function Layout() {
             <button className="rounded-md p-2 text-ink hover:bg-hover lg:hidden" onClick={() => setOpen(true)} aria-label="Abrir menu">
               <Menu size={20} />
             </button>
-            {/* Recolher/expandir o menu: sempre no mesmo lugar, à esquerda da busca. */}
-            <button
-              className="hidden rounded-md p-2 text-muted hover:bg-hover hover:text-ink lg:block"
-              onClick={toggle}
-              aria-label={mini ? 'Expandir menu' : 'Recolher menu'}
-              title={mini ? 'Expandir menu' : 'Recolher menu'}
-              aria-expanded={!mini}
-            >
-              {mini ? <PanelLeftOpen size={20} strokeWidth={1.75} /> : <PanelLeftClose size={20} strokeWidth={1.75} />}
-            </button>
-            <span className="hidden h-6 w-px bg-line lg:block" aria-hidden />
             <QuickSearch />
           </div>
         </div>
