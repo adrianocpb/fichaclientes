@@ -9,6 +9,7 @@ import { nowIso, todayLocal } from '../lib/time.js';
 import { carteiraWorkbook } from '../lib/export.js';
 import { CHECKLIST, CHECKLIST_ITEMS } from '../lib/particularidades.js';
 import { bool, optionalId, optionalText, requiredText, sentOnly } from '../lib/validation.js';
+import { setClientGroup } from './groups.js';
 
 export function logChange(
   db: DB,
@@ -93,8 +94,27 @@ export function clientsRouter(db: DB) {
       )
       .all(id);
     const log = db.prepare('SELECT * FROM change_log WHERE client_id = ? ORDER BY created_at DESC, id DESC LIMIT 200').all(id);
+    // Outras empresas do mesmo grupo, cada uma com a sua saúde e as suas notas (o grupo não tem nota própria).
+    const memberIds = summary.group_id
+      ? (db.prepare('SELECT id FROM clients WHERE group_id = ? AND id <> ?').all(summary.group_id, id) as { id: number }[]).map((m) => m.id)
+      : [];
+    const group_members = memberIds.length
+      ? buildSummaries(db, memberIds).map((m) => ({
+          id: m.id,
+          name: m.name,
+          active: m.active,
+          health: m.health,
+          nps: m.nps,
+          nps_by_company: m.nps_by_company,
+          pos_venda: m.pos_venda,
+          pos_by_company: m.pos_by_company,
+          signals_count: m.signals_count,
+          signals_color: m.signals_color,
+        }))
+      : [];
     res.json({
       ...summary,
+      group_members,
       responses,
       signals,
       log,
@@ -248,7 +268,8 @@ export function clientsRouter(db: DB) {
     name: requiredText(200),
     pam_code: optionalText(40),
     client_since: optionalText(20),
-    is_group: bool.default(false),
+    /** Nome do grupo (cria se não existir); vazio tira a ficha do grupo. */
+    group_name: optionalText(120),
     active: bool.default(true),
     company_ids: z.array(z.number().int().positive()).default([]),
     aliases: z.array(z.string().trim().min(1).max(200)).default([]),
@@ -266,11 +287,12 @@ export function clientsRouter(db: DB) {
     const id = db.transaction(() => {
       const newId = db
         .prepare(
-          `INSERT INTO clients (name, pam_code, client_since, is_group, active, origin, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'manual', ?, ?)`,
+          `INSERT INTO clients (name, pam_code, client_since, active, origin, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'manual', ?, ?)`,
         )
-        .run(d.name, d.pam_code, d.client_since, d.is_group, d.active, now, now).lastInsertRowid;
+        .run(d.name, d.pam_code, d.client_since, d.active, now, now).lastInsertRowid;
       setCompanies(newId, d.company_ids);
+      if (d.group_name) setClientGroup(db, req.user, Number(newId), d.group_name);
       for (const a of new Set([d.name, ...d.aliases])) addAlias(db, newId, a);
       return newId;
     })();
@@ -287,7 +309,7 @@ export function clientsRouter(db: DB) {
     db.transaction(() => {
       const sets: string[] = [];
       const params: unknown[] = [];
-      for (const k of ['name', 'pam_code', 'client_since', 'is_group', 'active'] as const) {
+      for (const k of ['name', 'pam_code', 'client_since', 'active'] as const) {
         if (k in d) {
           sets.push(`${k} = ?`);
           params.push(d[k]);
@@ -295,9 +317,113 @@ export function clientsRouter(db: DB) {
       }
       if (sets.length) db.prepare(`UPDATE clients SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`).run(...params, nowIso(), id);
       if (d.company_ids) setCompanies(id, d.company_ids);
+      if ('group_name' in d) setClientGroup(db, req.user, id, d.group_name ?? null);
       if (d.name && d.name !== before.name) logChange(db, req.user, id, 'Nome na ficha', before.name as string, d.name);
     })();
     res.json(buildSummaries(db, [id])[0]);
+  });
+
+  /** Inclui a ficha num grupo (cria pelo nome se não existir) ou tira do grupo (nome vazio). */
+  r.put('/:id/group', requireAdmin, (req, res) => {
+    const client = clientRow(db, idParam(req));
+    const { name } = z.object({ name: optionalText(120) }).parse(req.body);
+    db.transaction(() => setClientGroup(db, req.user, client.id, name))();
+    res.json(buildSummaries(db, [client.id])[0]);
+  });
+
+  /**
+   * Junta outra ficha nesta: é a mesma empresa cadastrada duas vezes (para filiais, use o grupo).
+   * Leva razões sociais, notas, empresas, particularidades, radar, termômetros e histórico. Se as duas
+   * têm o mesmo campo preenchido, fica o desta ficha e o valor da outra vai para o histórico.
+   */
+  r.post('/:id/merge', requireAdmin, (req, res) => {
+    const target = clientRow(db, idParam(req));
+    const { from_id } = z.object({ from_id: z.number().int().positive() }).parse(req.body);
+    if (from_id === target.id) throw badRequest('Escolha outra ficha.');
+    const source = db.prepare('SELECT * FROM clients WHERE id = ?').get(from_id) as
+      | { id: number; name: string; pam_code: string | null; client_since: string | null; group_id: number | null }
+      | undefined;
+    if (!source) throw notFound('Ficha a juntar');
+    const t = db.prepare('SELECT pam_code, client_since, group_id FROM clients WHERE id = ?').get(target.id) as {
+      pam_code: string | null;
+      client_since: string | null;
+      group_id: number | null;
+    };
+    const user = req.user;
+    const now = nowIso();
+    db.transaction(() => {
+      const kept: string[] = [];
+      // Termômetros: os que só a outra ficha tem vêm junto; os que as duas têm ficam como estão.
+      const indName = new Map((db.prepare('SELECT id, name FROM indicators').all() as { id: number; name: string }[]).map((i) => [i.id, i.name]));
+      const optLabel = new Map((db.prepare('SELECT id, label FROM indicator_options').all() as { id: number; label: string }[]).map((o) => [o.id, o.label]));
+      const theirs = db.prepare('SELECT indicator_id, option_id, text FROM client_values WHERE client_id = ?').all(source.id) as {
+        indicator_id: number;
+        option_id: number | null;
+        text: string | null;
+      }[];
+      const mine = new Set((db.prepare('SELECT indicator_id FROM client_values WHERE client_id = ?').all(target.id) as { indicator_id: number }[]).map((v) => v.indicator_id));
+      for (const v of theirs) {
+        if (mine.has(v.indicator_id)) {
+          const shown = [v.option_id ? optLabel.get(v.option_id) : null, v.text].filter(Boolean).join(' · ');
+          if (shown) kept.push(`${indName.get(v.indicator_id)}: ${shown}`);
+        }
+      }
+      db.prepare(
+        `INSERT OR IGNORE INTO client_values (client_id, indicator_id, option_id, text, updated_by, updated_at)
+         SELECT ?, indicator_id, option_id, text, updated_by, updated_at FROM client_values WHERE client_id = ?`,
+      ).run(target.id, source.id);
+      db.prepare(
+        `INSERT OR IGNORE INTO client_signals (client_id, signal_id, note, marked_by, marked_at)
+         SELECT ?, signal_id, note, marked_by, marked_at FROM client_signals WHERE client_id = ?`,
+      ).run(target.id, source.id);
+      const partTheirs = db.prepare('SELECT item_key, value, note, not_applicable FROM client_particularities WHERE client_id = ?').all(source.id) as {
+        item_key: string;
+        value: string | null;
+        note: string | null;
+        not_applicable: number;
+      }[];
+      const partMine = new Set((db.prepare('SELECT item_key FROM client_particularities WHERE client_id = ?').all(target.id) as { item_key: string }[]).map((p) => p.item_key));
+      for (const p of partTheirs) {
+        if (partMine.has(p.item_key)) {
+          const shown = p.not_applicable ? 'Não se aplica' : [p.value, p.note].filter(Boolean).join(' · ');
+          if (shown) kept.push(`Particularidades › ${CHECKLIST_ITEMS.get(p.item_key)?.label ?? p.item_key}: ${shown}`);
+        }
+      }
+      db.prepare(
+        `INSERT OR IGNORE INTO client_particularities (client_id, item_key, value, note, not_applicable, updated_by, updated_by_name, updated_at)
+         SELECT ?, item_key, value, note, not_applicable, updated_by, updated_by_name, updated_at FROM client_particularities WHERE client_id = ?`,
+      ).run(target.id, source.id);
+      db.prepare('INSERT OR IGNORE INTO client_companies (client_id, company_id) SELECT ?, company_id FROM client_companies WHERE client_id = ?').run(target.id, source.id);
+      db.prepare('UPDATE client_aliases SET client_id = ? WHERE client_id = ?').run(target.id, source.id);
+      db.prepare('UPDATE responses SET client_id = ? WHERE client_id = ?').run(target.id, source.id);
+      db.prepare('UPDATE change_log SET client_id = ? WHERE client_id = ?').run(target.id, source.id);
+      // Código PAM, "cliente desde" e grupo: completa só o que esta ficha não tem.
+      const pam = t.pam_code ?? source.pam_code;
+      db.prepare('UPDATE clients SET pam_code = NULL WHERE id = ?').run(source.id);
+      db.prepare('UPDATE clients SET pam_code = ?, client_since = ?, group_id = ?, updated_at = ? WHERE id = ?').run(
+        pam,
+        t.client_since ?? source.client_since,
+        t.group_id ?? source.group_id,
+        now,
+        target.id,
+      );
+      if (t.pam_code && source.pam_code && t.pam_code !== source.pam_code) kept.push(`Código PAM: ${source.pam_code}`);
+      db.prepare('DELETE FROM clients WHERE id = ?').run(source.id);
+      if (source.group_id && source.group_id !== (t.group_id ?? source.group_id)) {
+        const n = (db.prepare('SELECT COUNT(*) AS n FROM clients WHERE group_id = ?').get(source.group_id) as { n: number }).n;
+        if (!n) db.prepare('DELETE FROM client_groups WHERE id = ?').run(source.group_id);
+      }
+      logChange(
+        db,
+        user,
+        target.id,
+        'Ficha juntada',
+        null,
+        source.name,
+        kept.length ? `Valores da ficha juntada que não foram usados (esta ficha já tinha): ${kept.join(' | ')}` : null,
+      );
+    })();
+    res.json(buildSummaries(db, [target.id])[0]);
   });
 
   r.post('/:id/aliases', requireAdmin, (req, res) => {

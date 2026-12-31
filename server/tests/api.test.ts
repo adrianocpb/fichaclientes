@@ -25,8 +25,9 @@ describe('acesso', () => {
     const { agent } = await setup();
     const { id } = (await agent.get('/api/clients/by-code/10432').expect(200)).body;
     const ficha = (await agent.get(`/api/clients/${id}`).expect(200)).body;
-    expect(ficha.name).toBe('Grupo Sol Nascente');
-    expect(ficha.aliases.length).toBe(5);
+    expect(ficha.name).toBe('Sol Nascente Natal');
+    expect(ficha.aliases.length).toBe(3); // o nome da ficha e as duas razões sociais da mesma empresa
+    expect(ficha.group_name).toBe('Sol Nascente');
     await agent.get('/api/clients/by-code/99999').expect(404);
   });
 });
@@ -34,7 +35,7 @@ describe('acesso', () => {
 describe('cores e resumo', () => {
   it('calcula NPS, radar, saúde e completude', async () => {
     const { agent } = await setup();
-    const sol = await byName(agent, 'Grupo Sol Nascente');
+    const sol = await byName(agent, 'Sol Nascente Natal');
     expect(sol.nps).toMatchObject({ average: 9.5, class: 'promotor' });
     expect(sol.signals_count).toBe(3);
     expect(sol.health).toBe('vermelho');
@@ -65,7 +66,7 @@ describe('edição dos termômetros e do radar', () => {
 
   it('desmarcar um sinal pede motivo e fica no histórico', async () => {
     const { agent } = await setup();
-    const sol = await byName(agent, 'Grupo Sol Nascente');
+    const sol = await byName(agent, 'Sol Nascente Natal');
     const ficha = (await agent.get(`/api/clients/${sol.id}`)).body;
     const marked = ficha.signals.find((s: { marked: number }) => s.marked);
     const free = ficha.signals.find((s: { marked: number }) => !s.marked);
@@ -177,7 +178,7 @@ describe('particularidades', () => {
 describe('notas por empresa', () => {
   it('pós-venda da RC não some quando chega o da DPI, e a pior conta na saúde', async () => {
     const { agent } = await setup();
-    const sol = await byName(agent, 'Grupo Sol Nascente');
+    const sol = await byName(agent, 'Sol Nascente Natal');
     const ficha = (await agent.get(`/api/clients/${sol.id}`).expect(200)).body;
     const pos = Object.fromEntries(ficha.pos_by_company.map((p: { company_code: string; last_score: number }) => [p.company_code, p.last_score]));
     expect(pos).toEqual({ RC: 6, DPI: 8 }); // a DPI respondeu depois, mas a RC continua aparecendo
@@ -188,5 +189,46 @@ describe('notas por empresa', () => {
     const respostas = (await agent.get(`/api/clients/${sol.id}/pesquisas?kind=pos_venda&company_id=${dpi.company_id}`).expect(200)).body;
     expect(respostas[0].score).toBe(8);
     expect(respostas[0].answers.length).toBeGreaterThan(3);
+  });
+});
+
+describe('grupos e fichas duplicadas', () => {
+  it('juntar fichas leva notas, nomes e histórico, e guarda o valor que não foi usado', async () => {
+    const { agent, as } = await setup();
+    const horizonte = await byName(agent, 'Construtora Horizonte');
+    const dup = (await agent.post('/api/clients').send({ name: 'Horizonte Construções', pam_code: '99001', aliases: ['HORIZONTE CONSTRUCOES LTDA'] }).expect(201)).body;
+    const ficha = (await agent.get(`/api/clients/${dup.id}`)).body;
+    const risco = ficha.indicators.find((i: { key: string }) => i.key === 'risco');
+    const baixo = risco.options.find((o: { label: string }) => o.label === 'Baixo').id;
+    await agent.put(`/api/clients/${dup.id}/values/${risco.id}`).send({ option_id: baixo }).expect(200);
+
+    const ana = await as('ana@demo.com');
+    await ana.post(`/api/clients/${horizonte.id}/merge`).send({ from_id: dup.id }).expect(403);
+    const merged = (await agent.post(`/api/clients/${horizonte.id}/merge`).send({ from_id: dup.id }).expect(200)).body;
+    expect(merged.aliases.map((a: { name: string }) => a.name)).toEqual(expect.arrayContaining(['HORIZONTE CONSTRUCOES LTDA', 'CONSTRUTORA HORIZONTE LTDA']));
+    expect(merged.values[String(risco.id)].label).toBe('Alto'); // ficou o desta ficha
+    expect(merged.pam_code).toBe('10377');
+    await agent.get(`/api/clients/${dup.id}`).expect(404);
+    const log = (await agent.get(`/api/clients/${horizonte.id}`)).body.log;
+    expect(log[0]).toMatchObject({ field: 'Ficha juntada', to_value: 'Horizonte Construções' });
+    expect(log[0].reason).toContain('Risco do negócio: Baixo');
+    expect(log.some((l: { field: string }) => l.field === 'Risco do negócio')).toBe(true); // o histórico da outra ficha veio junto
+  });
+
+  it('incluir e tirar do grupo, renomear e listar', async () => {
+    const { agent } = await setup();
+    const tech = await byName(agent, 'TechNorte Software');
+    const padaria = await byName(agent, 'Padaria Trigo Fino');
+    await agent.put(`/api/clients/${tech.id}/group`).send({ name: 'Grupo Norte' }).expect(200);
+    await agent.put(`/api/clients/${padaria.id}/group`).send({ name: 'grupo norte' }).expect(200); // mesmo grupo, sem diferenciar maiúsculas
+    let groups = (await agent.get('/api/groups').expect(200)).body as { id: number; name: string; clients: number }[];
+    const norte = groups.find((g) => g.name === 'Grupo Norte')!;
+    expect(norte.clients).toBe(2);
+    await agent.put(`/api/groups/${norte.id}`).send({ name: 'Norte Participações' }).expect(200);
+    expect((await byName(agent, 'TechNorte Software') as unknown as { group_name: string }).group_name).toBe('Norte Participações');
+    await agent.put(`/api/clients/${tech.id}/group`).send({ name: null }).expect(200);
+    await agent.put(`/api/clients/${padaria.id}/group`).send({ name: '' }).expect(200);
+    groups = (await agent.get('/api/groups').expect(200)).body;
+    expect(groups.some((g) => g.id === norte.id)).toBe(false); // grupo vazio some
   });
 });

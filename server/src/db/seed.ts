@@ -20,6 +20,8 @@ interface DemoClient {
   autor: string;
   companies: string[];
   aliases?: string[];
+  /** Grupo de empresas (filiais): cada ficha tem as suas notas; o grupo é só para navegar. */
+  group?: string;
   values: Record<string, string | [string, string]>;
   signals?: [number, string][];
   nps?: number[];
@@ -37,12 +39,14 @@ const QUESTIONS = {
 
 const CLIENTS: DemoClient[] = [
   {
-    name: 'Grupo Sol Nascente',
+    name: 'Sol Nascente Natal',
     pam: '10432',
     autor: 'Ana Souza',
     companies: ['RC', 'DPI'],
     posRc: [6],
-    aliases: ['SOL NASCENTE COMERCIO LTDA', 'SOL NASCENTE NATAL LTDA', 'SOL NASCENTE MOSSORO LTDA', 'SN FRANQUIAS LTDA'],
+    group: 'Sol Nascente',
+    // Nome atual e nome antigo da mesma empresa (a filial de Mossoró tem ficha própria).
+    aliases: ['SOL NASCENTE NATAL LTDA', 'SOL NASCENTE COMERCIO LTDA'],
     values: { risco: 'Alto', perfil: 'Conservador', atendimento: 'Alto', retorno: 'Menos de 24h', reclamacao: ['Sim', 'Atraso na folha de outubro'], segmento: 'High touch' },
     signals: [
       [1, '2 reclamações de folha em outubro e novembro'],
@@ -142,6 +146,16 @@ const CLIENTS: DemoClient[] = [
     signals: [[7, 'Filho do fundador assumiu a gestão']],
     nps: [8],
   },
+  {
+    name: 'Sol Nascente Mossoró',
+    pam: '10433',
+    autor: 'Ana Souza',
+    companies: ['RC'],
+    group: 'Sol Nascente',
+    aliases: ['SOL NASCENTE MOSSORO LTDA'],
+    values: { risco: 'Médio', perfil: 'Prático', atendimento: 'Médio', retorno: 'Menos de 24h', reunioes: 'Mensal', reclamacao: 'Não', segmento: 'Mid touch' },
+    nps: [9],
+  },
 ];
 
 /** Popula um banco já migrado (usado pelo `npm run seed` e pelos testes). */
@@ -184,8 +198,12 @@ export function seedDemo(db: DB) {
 
   CLIENTS.forEach((c, ci) => {
     const id = db
-      .prepare(`INSERT INTO clients (name, pam_code, client_since, is_group, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(c.name, c.pam, `${2018 + (ci % 6)}-03`, (c.aliases?.length ?? 0) > 1 ? 1 : 0, now, now).lastInsertRowid;
+      .prepare(`INSERT INTO clients (name, pam_code, client_since, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
+      .run(c.name, c.pam, `${2018 + (ci % 6)}-03`, now, now).lastInsertRowid;
+    if (c.group) {
+      db.prepare('INSERT OR IGNORE INTO client_groups (name, created_at) VALUES (?, ?)').run(c.group, now);
+      db.prepare('UPDATE clients SET group_id = (SELECT id FROM client_groups WHERE name = ?) WHERE id = ?').run(c.group, id);
+    }
     for (const code of c.companies) db.prepare('INSERT INTO client_companies (client_id, company_id) VALUES (?, ?)').run(id, company.get(code));
     for (const a of new Set([c.name, ...(c.aliases ?? [])])) {
       db.prepare('INSERT INTO client_aliases (client_id, name, norm) VALUES (?, ?, ?)').run(id, a, normalizeName(a));

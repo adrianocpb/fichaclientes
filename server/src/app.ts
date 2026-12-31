@@ -11,6 +11,7 @@ import { todayLocal } from './lib/time.js';
 import { authRouter } from './modules/auth.js';
 import { catalogRouter } from './modules/catalog.js';
 import { clientsRouter } from './modules/clients.js';
+import { groupsRouter } from './modules/groups.js';
 import { importsRouter } from './modules/imports.js';
 import { usersRouter } from './modules/users.js';
 
@@ -29,6 +30,7 @@ export function createApp(db: DB) {
   api.use(requireAuth);
   api.get('/config', (_req, res) => res.json({ timezone: config.timezone, today: todayLocal() }));
   api.use('/clients', clientsRouter(db));
+  api.use('/groups', groupsRouter(db));
   api.use('/catalog', catalogRouter(db));
   api.use('/users', usersRouter(db));
   api.use('/imports', requireManager, importsRouter(db));

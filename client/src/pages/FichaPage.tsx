@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Lightbulb, Pencil, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Combine, Lightbulb, Pencil, Users } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Card, Chip, CompanyTag, ErrorBox, Modal, PageHeader, SignalBar, Spinner, Tabs } from '../components/ui';
 import { api, type ClientDetail, type Color, type Indicator, type Particularidades, type Settings, type SignalRow } from '../lib/api';
 import { countParticularidades, ParticularidadesTab } from './Particularidades';
 import { PesquisaModal, type PesquisaAlvo } from './PesquisaModal';
+import { GrupoCard, GrupoChip, GrupoModal, JuntarModal } from './GrupoFicha';
+import { useAuth } from '../lib/auth';
 import { fmtDate, fmtDateTime, fmtScore, HEALTH_LABEL, NPS_LABEL } from '../lib/format';
 import { buildResumo, type ResumoItem } from '../lib/resumo';
 
@@ -29,6 +31,9 @@ export function FichaPage() {
   const [editing, setEditing] = useState<Indicator | null>(null);
   const [pesquisa, setPesquisa] = useState<PesquisaAlvo | null>(null);
   const [allResponses, setAllResponses] = useState(false);
+  const [grupoOpen, setGrupoOpen] = useState(false);
+  const [juntarOpen, setJuntarOpen] = useState(false);
+  const isAdmin = useAuth().user?.role === 'admin';
   const saved = useSavedList();
   const aba = (['ficha', 'particularidades', 'historico'].includes(params.get('aba') ?? '') ? params.get('aba') : 'ficha') as Aba;
   const refresh = () => {
@@ -81,13 +86,26 @@ export function FichaPage() {
                 <CompanyTag key={co.id} code={co.code} name={co.name} />
               ))}
               {segValue?.label && <span className="chip c-neutro">{segValue.label}</span>}
-              {c.is_group ? <span className="chip c-neutro">Grupo · {c.aliases.length} razões sociais</span> : null}
+              <GrupoChip c={c} />
               {!c.active && <span className="chip c-neutro">Inativo</span>}
             </span>
           </span>
         }
         actions={
-          pos >= 0 && (
+          <span className="flex flex-wrap items-center justify-end gap-3">
+          {isAdmin && (
+            <span className="flex gap-1">
+              <button className="btn-ghost text-[13px]" onClick={() => setGrupoOpen(true)} title="Incluir em um grupo de empresas (filiais)">
+                <Users size={15} strokeWidth={1.75} />
+                {c.group_id ? 'Grupo' : 'Incluir em grupo'}
+              </button>
+              <button className="btn-ghost text-[13px]" onClick={() => setJuntarOpen(true)} title="A mesma empresa tem duas fichas">
+                <Combine size={15} strokeWidth={1.75} />
+                Juntar fichas
+              </button>
+            </span>
+          )}
+          {pos >= 0 && (
             <span className="flex items-center gap-2 text-[13px] text-muted">
               {pos + 1} de {saved!.ids.length}
               <span className="flex gap-1">
@@ -111,7 +129,8 @@ export function FichaPage() {
                 )}
               </span>
             </span>
-          )
+          )}
+          </span>
         }
       />
 
@@ -215,6 +234,8 @@ export function FichaPage() {
       {aba === 'ficha' && (
         <>
           <ResumoCard c={c} />
+
+          <GrupoCard c={c} isAdmin={isAdmin} onEdit={() => setGrupoOpen(true)} />
 
           <Radar client={c} onChange={refresh} />
 
@@ -376,6 +397,8 @@ export function FichaPage() {
       )}
 
       {pesquisa && <PesquisaModal clientId={c.id} alvo={pesquisa} onClose={() => setPesquisa(null)} />}
+      {grupoOpen && <GrupoModal c={c} onClose={() => setGrupoOpen(false)} onSaved={() => { refresh(); qc.invalidateQueries({ queryKey: ['groups'] }); }} />}
+      {juntarOpen && <JuntarModal c={c} onClose={() => setJuntarOpen(false)} onSaved={refresh} />}
       {editing && <EditIndicator client={c} indicator={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
     </div>
   );

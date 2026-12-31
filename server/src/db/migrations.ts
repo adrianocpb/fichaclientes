@@ -242,4 +242,41 @@ CREATE TABLE response_answers (
 CREATE INDEX response_answers_response ON response_answers(response_id, position);
 `,
   },
+  {
+    // A chave de duplicidade passa a ser envio + resposta (antes só o envio): contatos diferentes do mesmo
+    // cliente no mesmo envio deixam de ser descartados. Ajusta as respostas já gravadas para a nova chave,
+    // para que reimportar a planilha não as duplique.
+    id: '006_chave_envio_resposta',
+    sql: `
+UPDATE responses SET created_key = created_key || '|' || responded_at
+WHERE responded_at <> created_key AND instr(created_key, '|') = 0;
+`,
+  },
+  {
+    // Grupos: a ficha é de cada empresa (filial, razão social); o grupo só junta fichas para navegar e
+    // perceber o efeito de uma nota ruim nas outras empresas. O grupo não tem nota própria.
+    // As fichas que estavam marcadas como "grupo" viram um grupo com aquela ficha.
+    // name_pairs guarda o "não" da importação (não é a mesma empresa / não são do mesmo grupo),
+    // para não perguntar de novo; a = b em ordem alfabética.
+    id: '007_grupos',
+    sql: `
+CREATE TABLE client_groups (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  created_at TEXT NOT NULL
+);
+ALTER TABLE clients ADD COLUMN group_id INTEGER REFERENCES client_groups(id) ON DELETE SET NULL;
+CREATE INDEX clients_group ON clients(group_id);
+INSERT OR IGNORE INTO client_groups (name, created_at) SELECT name, MIN(created_at) FROM clients WHERE is_group = 1 GROUP BY name;
+UPDATE clients SET group_id = (SELECT g.id FROM client_groups g WHERE g.name = clients.name) WHERE is_group = 1;
+UPDATE clients SET is_group = 0;
+CREATE TABLE name_pairs (
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('outra_empresa', 'outro_grupo')),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (a, b, kind)
+);
+`,
+  },
 ];

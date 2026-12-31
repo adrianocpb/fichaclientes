@@ -17,6 +17,10 @@ O visual segue o padrão **RC+ apps** dos sistemas internos do grupo:
   - Pós-venda: a última nota **de cada empresa**.
   - As duas vêm só da importação e não são editáveis.
   - Clicar numa nota abre uma **janela com a pesquisa completa**: a nota geral, quem respondeu, o comentário e cada pergunta com a sua nota e comentário. Mostra também os comentários classificados na ferramenta de pesquisa (elogio, reclamação, sugestão). Com várias respostas, dá para escolher qual ver, e a janela indica quais formam a nota da ficha.
+- **Grupos de empresas.** A ficha é de cada empresa (filial, razão social), com as suas próprias notas: a filial de Salvador pode dar 8 e a de Natal, 6.
+  - O grupo junta fichas para navegar, sem nota própria. Na carteira há o filtro "Grupo" e uma etiqueta com o nome do grupo; na ficha, o card "Outras empresas do grupo" mostra a saúde e as notas das outras.
+  - O administrador inclui a ficha num grupo pela ficha ("Incluir em grupo") ou pelo cadastro.
+  - **Juntar fichas** (administrador): para a mesma empresa cadastrada duas vezes. Leva nomes, notas, radar, termômetros, particularidades e histórico; se as duas têm o mesmo campo, fica o da ficha que permanece e o outro valor vai para o histórico.
 - **Particularidades.** Checklist do cliente por seção: informações gerais, contatos, acessos a portais, fiscal, contábil e departamento pessoal.
   - Cada item é salvo sozinho ao sair do campo e vai para o histórico. Também pode ser marcado como "não se aplica".
   - O modelo do checklist fica em `server/src/lib/particularidades.ts`.
@@ -41,7 +45,10 @@ O visual segue o padrão **RC+ apps** dos sistemas internos do grupo:
   - O cliente é identificado pela razão social. Um grupo ou franquia tem várias razões sociais ligadas a uma única ficha.
   - Cada nome aparece com uma situação: reconhecido, parecido (confirmar) ou não encontrado (criar, vincular ou ignorar).
   - Reimportar o mesmo arquivo não duplica respostas.
+  - **Começar do zero com a planilha real:** pare o sistema, apague o banco (`del /q data\app.db*` no Windows; `rm data/app.db*` no Mac/Linux) e rode `npm run dev`. O sistema sobe vazio, com o administrador inicial, e você importa a planilha.
   - Além da nota geral, a importação guarda **cada pergunta da pesquisa** (colunas "<pergunta> Evaluation" / "<pergunta> Comment") e a classificação dos comentários (colunas como "Comunicação": "COMPLIMENT: …"). As perguntas aparecem na ordem da planilha, que é alfabética.
+  - **Validação prévia:** antes de gravar, a importação aponta nomes que parecem a mesma empresa escrita diferente (ex.: "AMERICA … LRDA" × "AMERICAN … LTDA") e empresas que parecem do mesmo grupo (ex.: "OMNI NATAL" × "OMNI SALVADOR"). A comparação ignora palavras genéricas (Ltda, Comércio, Serviços, Imobiliária…). Você confirma, recusa ou deixa para depois; o "não" fica salvo e não é perguntado de novo.
+  - Dois contatos da mesma empresa que recebem a pesquisa no mesmo envio contam como duas respostas (a chave é envio + hora da resposta).
   - Respostas importadas antes dessa versão ficam sem as perguntas: **reimporte a planilha uma vez** para completá-las (as notas não duplicam).
   - **E-mail, telefone e IP da planilha não são lidos nem guardados** (LGPD).
 - **Admin.** Cadastro de clientes (código PAM, empresas, razões sociais), usuários, termômetros, sinais e limites de cor, e palavras-chave das empresas.

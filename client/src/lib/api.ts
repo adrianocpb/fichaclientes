@@ -148,7 +148,9 @@ export interface ClientSummary {
   id: number;
   name: string;
   pam_code: string | null;
-  is_group: number;
+  /** Grupo de empresas (filiais): só para navegar; as notas são de cada ficha. */
+  group_id: number | null;
+  group_name: string | null;
   active: number;
   origin: 'manual' | 'importacao';
   client_since: string | null;
@@ -207,7 +209,28 @@ export interface LogRow {
   created_at: string;
 }
 
+/** Outra empresa do mesmo grupo, com a sua saúde e as suas notas (card na ficha). */
+export interface GroupMember {
+  id: number;
+  name: string;
+  active: number;
+  health: Color;
+  nps: CompanyScore | null;
+  nps_by_company: CompanyScore[];
+  pos_venda: PosVendaScore | null;
+  pos_by_company: PosVendaScore[];
+  signals_count: number;
+  signals_color: Color;
+}
+
+export interface Group {
+  id: number;
+  name: string;
+  clients: number;
+}
+
 export interface ClientDetail extends ClientSummary {
+  group_members: GroupMember[];
   responses: ResponseRow[];
   signals: SignalRow[];
   log: LogRow[];

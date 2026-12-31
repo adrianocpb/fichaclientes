@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, SlidersHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, SlidersHorizontal, Users, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CompanyTag, ErrorBox, PageHeader, SignalBar, Spinner, Status } from '../components/ui';
@@ -110,7 +110,7 @@ export function CarteiraPage() {
       .toLowerCase();
     const out = all.filter((c) => {
       if (q) {
-        const hay = [c.name, c.pam_code ?? '', ...c.aliases.map((a) => a.name)]
+        const hay = [c.name, c.pam_code ?? '', c.group_name ?? '', ...c.aliases.map((a) => a.name)]
           .join(' ')
           .normalize('NFD')
           .replace(/[̀-ͯ]/g, '')
@@ -118,6 +118,9 @@ export function CarteiraPage() {
         if (!hay.includes(q)) return false;
       }
       if (f('empresa') && !c.companies.some((co) => String(co.id) === f('empresa'))) return false;
+      if (f('grupo') === 'com' && !c.group_id) return false;
+      if (f('grupo') === 'sem' && c.group_id) return false;
+      if (f('grupo') && !['com', 'sem'].includes(f('grupo')) && String(c.group_id) !== f('grupo')) return false;
       if (f('saude') && c.health !== f('saude')) return false;
       if (f('sinais') === '1' && c.signals_count < 1) return false;
       if (f('sinais') === 'vermelho' && c.signals_color !== 'vermelho') return false;
@@ -196,7 +199,7 @@ export function CarteiraPage() {
   };
 
   const select = (k: string, label: string, options: [string, string][]) => (
-    <label className="flex min-w-[150px] flex-1 flex-col">
+    <label className="flex max-w-[240px] min-w-[150px] flex-1 flex-col">
       <span className="label">{label}</span>
       <select className={`input ${f(k) ? 'border-action bg-paper font-medium' : ''}`} value={f(k)} onChange={(e) => set(k, e.target.value)}>
         {options.map(([v, l]) => (
@@ -208,6 +211,17 @@ export function CarteiraPage() {
     </label>
   );
   const filtering = [...params.keys()].some((k) => !VIEW_KEYS.includes(k));
+
+  // Grupos presentes na carteira (para o filtro) e o grupo escolhido, se houver.
+  const groupList = [...new Map(active.filter((c) => c.group_id).map((c) => [c.group_id!, c.group_name!])).entries()]
+    .map(([id, name]) => ({ id, name, n: active.filter((c) => c.group_id === id).length }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const chosenGroup = groupList.find((g) => String(g.id) === f('grupo'));
+  const groupHealth = chosenGroup
+    ? (['vermelho', 'amarelo', 'verde'] as Color[])
+        .map((color) => [color, rows.filter((r) => r.health === color).length] as const)
+        .filter(([, n]) => n > 0)
+    : [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -283,6 +297,12 @@ export function CarteiraPage() {
               <input className="input" value={f('q')} onChange={(e) => set('q', e.target.value)} placeholder="Nome, razão social ou código PAM" />
             </label>
             {select('empresa', 'Empresa', [['', 'Todas'], ...(companies.data ?? []).map((c) => [String(c.id), c.name] as [string, string])])}
+            {select('grupo', 'Grupo', [
+              ['', 'Todos'],
+              ['com', 'Em algum grupo'],
+              ['sem', 'Sem grupo'],
+              ...groupList.map((g) => [String(g.id), `${g.name} (${g.n})`] as [string, string]),
+            ])}
             {select('saude', 'Saúde', [
               ['', 'Todas'],
               ['vermelho', 'Agir agora'],
@@ -320,6 +340,23 @@ export function CarteiraPage() {
           )}
         </div>
 
+        {chosenGroup && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-paper px-6 py-3 text-[14px]">
+            <Users size={18} strokeWidth={1.75} aria-hidden />
+            <span>
+              <strong className="font-semibold">Grupo {chosenGroup.name}</strong> · {chosenGroup.n} {chosenGroup.n === 1 ? 'empresa' : 'empresas'}, cada uma com a sua ficha e as suas notas
+            </span>
+            {groupHealth.map(([color, n]) => (
+              <Status key={color} color={color}>
+                {HEALTH_LABEL[color]}: {n}
+              </Status>
+            ))}
+            <button className="btn-ghost ml-auto h-[30px] text-[13px]" onClick={() => set('grupo', '')}>
+              <X size={14} /> Ver todos
+            </button>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1080px] border-separate border-spacing-0">
             <thead>
@@ -355,7 +392,21 @@ export function CarteiraPage() {
                       >
                         {c.name}
                       </a>
-                      {c.pam_code && <span className="sub block">PAM {c.pam_code}</span>}
+                      {(c.pam_code || c.group_name) && (
+                        <span className="sub mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          {c.pam_code && <span>PAM {c.pam_code}</span>}
+                          {c.group_name && (
+                            <button
+                              className="inline-flex items-center gap-1 rounded-[4px] bg-paper px-1.5 py-0.5 text-[12px] font-medium text-body hover:bg-line hover:text-ink"
+                              onClick={() => set('grupo', String(c.group_id))}
+                              title={`Ver as empresas do grupo ${c.group_name}`}
+                            >
+                              <Users size={12} strokeWidth={2} aria-hidden />
+                              {c.group_name}
+                            </button>
+                          )}
+                        </span>
+                      )}
                       {!c.active && <span className="chip c-neutro mt-1">Inativo</span>}
                     </th>
                     <td className="td whitespace-nowrap">

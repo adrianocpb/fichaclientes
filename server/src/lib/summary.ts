@@ -62,7 +62,9 @@ export interface ClientSummary {
   id: number;
   name: string;
   pam_code: string | null;
-  is_group: number;
+  /** Grupo de empresas (filiais): só para navegar; as notas continuam sendo de cada ficha. */
+  group_id: number | null;
+  group_name: string | null;
   active: number;
   origin: string;
   client_since: string | null;
@@ -110,7 +112,8 @@ export function buildSummaries(db: DB, ids?: number[]): ClientSummary[] {
   const where = ids ? `WHERE c.id IN (${ids.map(() => '?').join(',') || 'NULL'})` : '';
   const clients = db
     .prepare(
-      `SELECT c.* FROM clients c ${where} ORDER BY c.name COLLATE NOCASE`,
+      `SELECT c.id, c.name, c.pam_code, c.client_since, c.active, c.origin, c.created_at, c.updated_at, c.group_id, g.name AS group_name
+         FROM clients c LEFT JOIN client_groups g ON g.id = c.group_id ${where} ORDER BY c.name COLLATE NOCASE`,
     )
     .all(...(ids ?? [])) as unknown as Omit<ClientSummary, 'companies' | 'aliases' | 'values' | 'nps' | 'nps_by_company' | 'pos_by_company' | 'pos_venda' | 'signals_count' | 'signals_color' | 'health' | 'completeness'>[];
   if (!clients.length) return [];

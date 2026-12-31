@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Chip, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from '../components/ui';
-import { api, type ClientList, type ClientSummary, type Color, type Company, type Indicator, type Option, type Role, type Settings } from '../lib/api';
+import { api, type ClientList, type ClientSummary, type Color, type Company, type Group, type Indicator, type Option, type Role, type Settings } from '../lib/api';
 import { COLOR_LABEL, fmtDateTime, ROLE_LABEL } from '../lib/format';
 
 const TABS = [
@@ -45,7 +45,7 @@ function ClientsTab() {
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
     return (list.data?.clients ?? [])
-      .filter((c) => !term || c.name.toLowerCase().includes(term) || c.pam_code?.includes(term) || c.aliases.some((a) => a.name.toLowerCase().includes(term)))
+      .filter((c) => !term || c.name.toLowerCase().includes(term) || c.pam_code?.includes(term) || c.group_name?.toLowerCase().includes(term) || c.aliases.some((a) => a.name.toLowerCase().includes(term)))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [list.data, q]);
   if (list.isLoading) return <Spinner />;
@@ -54,7 +54,7 @@ function ClientsTab() {
   return (
     <section className="card p-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <input className="input max-w-sm" placeholder="Buscar por nome, razão social ou código PAM" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input max-w-sm" placeholder="Buscar por nome, razão social, grupo ou código PAM" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn-primary" onClick={() => setEditing('new')}>
           <Plus size={18} /> Novo cliente
         </button>
@@ -66,6 +66,7 @@ function ClientsTab() {
               <th className="th">Cliente</th>
               <th className="th">Código PAM</th>
               <th className="th">Empresas</th>
+              <th className="th">Grupo</th>
               <th className="th text-right">Razões sociais</th>
               <th className="th">Origem</th>
               <th className="th" />
@@ -82,6 +83,7 @@ function ClientsTab() {
                 </td>
                 <td className="td">{c.pam_code ?? <span className="t-vermelho font-semibold">sem código</span>}</td>
                 <td className="td">{c.companies.map((x) => x.code).join(', ') || '—'}</td>
+                <td className="td">{c.group_name ?? '—'}</td>
                 <td className="td text-right">{c.aliases.length}</td>
                 <td className="td">{c.origin === 'importacao' ? 'Importação' : 'Manual'}</td>
                 <td className="td text-right">
@@ -102,11 +104,12 @@ function ClientsTab() {
 function ClientModal({ client, onClose }: { client: ClientSummary | null; onClose: () => void }) {
   const qc = useQueryClient();
   const companies = useCompanies();
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<Group[]>('/groups') });
   const [form, setForm] = useState({
     name: client?.name ?? '',
     pam_code: client?.pam_code ?? '',
     client_since: client?.client_since ?? '',
-    is_group: !!client?.is_group,
+    group_name: client?.group_name ?? '',
     active: client ? !!client.active : true,
     company_ids: client?.companies.map((c) => c.id) ?? [],
   });
@@ -117,11 +120,12 @@ function ClientModal({ client, onClose }: { client: ClientSummary | null; onClos
   };
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...form, pam_code: form.pam_code || null, client_since: form.client_since || null };
+      const body = { ...form, pam_code: form.pam_code || null, client_since: form.client_since || null, group_name: form.group_name.trim() || null };
       return client ? api.put(`/clients/${client.id}`, body) : api.post('/clients', body);
     },
     onSuccess: () => {
       refresh();
+      qc.invalidateQueries({ queryKey: ['groups'] });
       onClose();
     },
   });
@@ -162,10 +166,15 @@ function ClientModal({ client, onClose }: { client: ClientSummary | null; onClos
         <Field label="Cliente desde">
           <input className="input" type="date" value={form.client_since} onChange={(e) => set('client_since', e.target.value)} />
         </Field>
+        <Field label="Grupo (filiais, mesmo dono)">
+          <input className="input" list="admin-grupos" value={form.group_name} onChange={(e) => set('group_name', e.target.value)} placeholder="Sem grupo" />
+          <datalist id="admin-grupos">
+            {(groups.data ?? []).map((g) => (
+              <option key={g.id} value={g.name} />
+            ))}
+          </datalist>
+        </Field>
         <div className="flex flex-col justify-end gap-2 text-[15px]">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" className="size-4" checked={form.is_group} onChange={(e) => set('is_group', e.target.checked)} /> Grupo ou franquia
-          </label>
           <label className="flex items-center gap-2">
             <input type="checkbox" className="size-4" checked={form.active} onChange={(e) => set('active', e.target.checked)} /> Cliente ativo
           </label>
@@ -191,7 +200,7 @@ function ClientModal({ client, onClose }: { client: ClientSummary | null; onClos
       {client && (
         <div className="mt-6 border-t border-line pt-5">
           <h3 className="font-semibold">Razões sociais ligadas</h3>
-          <p className="mb-3 text-[13px] text-muted">Toda resposta de pesquisa com um destes nomes cai nesta ficha. Grupos e franquias têm várias.</p>
+          <p className="mb-3 text-[13px] text-muted">Toda resposta de pesquisa com um destes nomes cai nesta ficha. Use para nomes diferentes da mesma empresa (nome antigo, erro de digitação). Filiais têm ficha própria, no mesmo grupo.</p>
           <ul className="mb-3 flex flex-col gap-1">
             {client.aliases.map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-3 rounded-md bg-paper px-3 py-1.5 text-sm">

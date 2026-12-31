@@ -8,6 +8,8 @@ import { HttpError, badRequest } from '../lib/http.js';
 import { normalizeName, similarity } from '../lib/names.js';
 import { nowIso } from '../lib/time.js';
 import { addAlias, logChange } from './clients.js';
+import { refNorms, rememberPairs, suggestRelations } from '../lib/relations.js';
+import { setClientGroup } from './groups.js';
 
 /**
  * Importação da planilha exportada do sistema de pesquisa (todas as pesquisas juntas).
@@ -165,7 +167,9 @@ export async function parseWorkbook(buffer: Buffer): Promise<{ rows: ParsedRow[]
       company,
       norm: normalizeName(company),
       survey,
-      createdKey: created,
+      // Envio + resposta: dois contatos do mesmo cliente recebem a pesquisa no mesmo envio (mesmo "Response Created At")
+      // e respondem em horas diferentes; só o envio faria o segundo parecer duplicado.
+      createdKey: replied === created ? created : `${created}|${replied}`,
       respondedAt: replied,
       year: Number(replied.slice(0, 4)),
       score: score !== null && score >= 0 && score <= 10 ? score : null,
@@ -273,7 +277,9 @@ export function importsRouter(db: DB) {
         return order[a.status] - order[b.status] || a.name.localeCompare(b.name);
       });
 
-    res.json({ token, file_name: req.file.originalname, total: rows.length, invalid, duplicates, surveys, names });
+    // Validação prévia: nomes que parecem a mesma empresa, e empresas que parecem do mesmo grupo.
+    const relations = suggestRelations(db, names);
+    res.json({ token, file_name: req.file.originalname, total: rows.length, invalid, duplicates, surveys, names, ...relations });
   });
 
   const commitSchema = z.object({
@@ -290,6 +296,21 @@ export function importsRouter(db: DB) {
           norm: z.string().min(1),
           action: z.enum(['link', 'create', 'ignore']),
           client_id: z.number().int().positive().nullable().optional(),
+        }),
+      )
+      .default([]),
+    /** "Mesma empresa escrita diferente": b vira um nome da ficha de a. "outra": não perguntar de novo. */
+    same: z
+      .array(z.object({ a: z.string().min(1), b: z.string().min(1), decision: z.enum(['mesma', 'outra']) }))
+      .default([]),
+    /** "Mesmo grupo": agrupa as referências marcadas (n:<nome> ou c:<id>); as desmarcadas ficam fora e não são perguntadas de novo. */
+    groups: z
+      .array(
+        z.object({
+          decision: z.enum(['agrupar', 'nao']),
+          name: z.string().trim().max(120).default(''),
+          members: z.array(z.string().min(3)).default([]),
+          all: z.array(z.string().min(3)).min(2),
         }),
       )
       .default([]),
@@ -316,13 +337,16 @@ export function importsRouter(db: DB) {
       const missingSurvey = [...new Set(p.rows.map((r) => r.survey))].find((n) => !surveyIds.has(n));
       if (missingSurvey) throw badRequest(`Defina o tipo da pesquisa "${missingSurvey}".`);
 
-      // Conciliação de nomes.
+      // Conciliação de nomes. Quem foi apontado como "mesma empresa" de outro nome da planilha entra depois,
+      // como um nome a mais da ficha do outro.
+      const sameAs = new Map(d.same.filter((x) => x.decision === 'mesma' && x.a !== x.b).map((x) => [x.b, x.a]));
       const ignored = new Set<string>();
       let created = 0;
       let linked = 0;
       for (const n of d.names) {
         const row = p.rows.find((r) => r.norm === n.norm);
         if (!row) continue;
+        if (sameAs.has(n.norm) && n.action !== 'ignore') continue;
         // Nome que só aparece em pesquisas "não importar" não vira cliente nem razão social.
         const onlyIgnored = p.rows.every((r) => r.norm !== n.norm || surveyIds.get(r.survey)!.kind === 'ignorar');
         if (n.action === 'ignore' || onlyIgnored) ignored.add(n.norm);
@@ -341,6 +365,38 @@ export function importsRouter(db: DB) {
       }
 
       const aliasOf = db.prepare('SELECT client_id FROM client_aliases WHERE norm = ?');
+      for (const [b, a] of sameAs) {
+        const row = p.rows.find((r) => r.norm === b);
+        const target = (aliasOf.get(a) as { client_id: number } | undefined)?.client_id;
+        if (!row || !target || (aliasOf.get(b) as { client_id: number } | undefined)) continue;
+        addAlias(db, target, row.company);
+        logChange(db, req.user, target, 'Razão social ligada', null, `${row.company} (importação, mesma empresa)`);
+        linked++;
+      }
+      for (const x of d.same.filter((y) => y.decision === 'outra')) rememberPairs(db, 'outra_empresa', [x.a], [x.b], now);
+
+      // Grupos.
+      let grouped = 0;
+      const clientOfRef = (ref: string) =>
+        ref.startsWith('c:') ? Number(ref.slice(2)) : ((aliasOf.get(ref.slice(2)) as { client_id: number } | undefined)?.client_id ?? null);
+      for (const g of d.groups) {
+        const inside = g.decision === 'agrupar' ? g.members.filter((m) => g.all.includes(m)) : [];
+        const outside = g.all.filter((m) => !inside.includes(m));
+        if (inside.length >= 2) {
+          if (!g.name) throw badRequest('Dê um nome ao grupo.');
+          for (const ref of inside) {
+            const clientId = clientOfRef(ref);
+            if (clientId && db.prepare('SELECT 1 FROM clients WHERE id = ?').get(clientId)) {
+              setClientGroup(db, req.user, clientId, g.name);
+              grouped++;
+            }
+          }
+        }
+        // O que ficou fora não é perguntado de novo junto com os outros.
+        const normsOf = (refs: string[]) => refs.flatMap((r) => refNorms(db, r));
+        if (inside.length >= 2) rememberPairs(db, 'outro_grupo', normsOf(inside), normsOf(outside), now);
+        else for (let i = 0; i < g.all.length; i++) rememberPairs(db, 'outro_grupo', normsOf([g.all[i]]), normsOf(g.all.slice(i + 1)), now);
+      }
       const insert = db.prepare(
         `INSERT OR IGNORE INTO responses (survey_id, client_id, respondent_company, company_norm, respondent_name, created_key, responded_at, year, score, comment, import_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -374,7 +430,7 @@ export function importsRouter(db: DB) {
         if (row.answers.length && !hasAnswers.get(responseId)) row.answers.forEach((a, i) => addAnswer.run(responseId, i, a.kind, a.question, a.score, a.answer));
       }
       db.prepare('UPDATE imports SET rows_new = ?, rows_duplicate = ?, rows_ignored = ? WHERE id = ?').run(fresh, duplicate, skipped, importId);
-      return { import_id: importId, new: fresh, duplicate, ignored: skipped, clients_created: created, names_linked: linked };
+      return { import_id: importId, new: fresh, duplicate, ignored: skipped, clients_created: created, names_linked: linked, clients_grouped: grouped };
     })();
     pending.delete(String(req.params.token));
     res.json(result);

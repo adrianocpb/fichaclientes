@@ -21,6 +21,21 @@ interface Preview {
     client_name: string | null;
     suggestions: { client_id: number; client_name: string; similarity: number }[];
   }[];
+  /** Validação prévia: nomes novos que parecem a mesma empresa escrita diferente. */
+  same: { a: string; b: string; name_a: string; name_b: string }[];
+  /** Validação prévia: empresas que parecem do mesmo grupo (filiais). */
+  groups: {
+    key: string;
+    suggested_name: string;
+    group_id: number | null;
+    members: { ref: string; name: string; is_new: boolean; group_id: number | null; group_name: string | null }[];
+  }[];
+}
+type SameChoice = 'mesma' | 'outra' | '';
+interface GroupChoice {
+  decision: 'agrupar' | 'nao' | '';
+  name: string;
+  members: string[];
 }
 type Kind = 'nps' | 'pos_venda' | 'ignorar';
 interface Decision {
@@ -33,6 +48,7 @@ interface Result {
   ignored: number;
   clients_created: number;
   names_linked: number;
+  clients_grouped: number;
 }
 
 const KIND_LABEL: Record<Kind, string> = { nps: 'NPS (anual)', pos_venda: 'Pós-venda', ignorar: 'Não importar' };
@@ -41,6 +57,26 @@ const STATUS: Record<Preview['names'][number]['status'], [string, string]> = {
   parecido: ['Parecido, confirmar', 'c-amarelo'],
   nao_encontrado: ['Não encontrado', 'c-vermelho'],
 };
+
+/** Botões de escolha única (segmentado). */
+function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="flex flex-wrap gap-1 rounded-md bg-paper p-1" role="radiogroup" aria-label={label}>
+      {options.map(([v, l]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          className={`rounded-[4px] px-3 py-1.5 text-[13px] leading-5 transition ${value === v ? 'bg-white font-medium text-ink shadow-card' : 'text-body hover:text-ink'}`}
+          onClick={() => onChange(v)}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
@@ -61,6 +97,8 @@ export function ImportPage() {
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [result, setResult] = useState<Result | null>(null);
   const [showKnown, setShowKnown] = useState(false);
+  const [sameChoice, setSameChoice] = useState<Record<string, SameChoice>>({});
+  const [groupChoice, setGroupChoice] = useState<Record<string, GroupChoice>>({});
   const companies = useQuery({ queryKey: ['companies'], queryFn: () => api.get<Company[]>('/catalog/companies') });
   const clients = useQuery({ queryKey: ['clients'], queryFn: () => api.get<ClientList>('/clients') });
   const history = useQuery({ queryKey: ['imports'], queryFn: () => api.get<{ id: number; file_name: string; user_name: string; rows_new: number; rows_duplicate: number; rows_ignored: number; created_at: string }[]>('/imports') });
@@ -81,6 +119,8 @@ export function ImportPage() {
         if (n.status === 'nao_encontrado') d[n.norm] = { action: 'create', client_id: null };
       }
       setDecisions(d);
+      setSameChoice({});
+      setGroupChoice(Object.fromEntries(p.groups.map((g) => [g.key, { decision: '', name: g.suggested_name, members: g.members.map((m) => m.ref) }])));
     },
   });
 
@@ -89,6 +129,10 @@ export function ImportPage() {
       api.post<Result>(`/imports/${preview!.token}/commit`, {
         surveys: surveys.map(({ name, kind, company_id }) => ({ name, kind, company_id })),
         names: Object.entries(decisions).map(([norm, d]) => ({ norm, ...d })),
+        same: preview!.same.filter((x) => sameChoice[`${x.a}|${x.b}`]).map((x) => ({ a: x.a, b: x.b, decision: sameChoice[`${x.a}|${x.b}`] })),
+        groups: preview!.groups
+          .filter((g) => groupChoice[g.key]?.decision)
+          .map((g) => ({ ...groupChoice[g.key], all: g.members.map((m) => m.ref) })),
       }),
     onSuccess: (r) => {
       setResult(r);
@@ -103,6 +147,11 @@ export function ImportPage() {
   const count = (s: Preview['names'][number]['status']) => preview?.names.filter((n) => n.status === s).length ?? 0;
   const surveyRows = (kind: Kind) => surveys.filter((s) => s.kind === kind).reduce((t, s) => t + s.rows, 0);
   const missingLink = Object.values(decisions).some((d) => d.action === 'link' && !d.client_id);
+  const badGroup = Object.values(groupChoice).some((g) => g.decision === 'agrupar' && (!g.name.trim() || g.members.length < 2));
+  const checks = (preview?.same.length ?? 0) + (preview?.groups.length ?? 0);
+  const decided =
+    (preview?.same.filter((x) => sameChoice[`${x.a}|${x.b}`]).length ?? 0) + (preview?.groups.filter((g) => groupChoice[g.key]?.decision).length ?? 0);
+  const setGroup = (key: string, patch: Partial<GroupChoice>) => setGroupChoice({ ...groupChoice, [key]: { ...groupChoice[key], ...patch } });
   const allClients = (clients.data?.clients ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
 
   return (
@@ -115,6 +164,7 @@ export function ImportPage() {
             <strong>Importação concluída:</strong> {result.new} respostas novas · {result.duplicate} já importadas antes · {result.ignored} não importadas
             {result.clients_created ? ` · ${result.clients_created} clientes criados` : ''}
             {result.names_linked ? ` · ${result.names_linked} razões sociais ligadas` : ''}
+            {result.clients_grouped ? ` · ${result.clients_grouped} empresas em grupos` : ''}
           </span>
           <Link to="/" className="font-medium underline">
             Ver carteira
@@ -312,12 +362,101 @@ export function ImportPage() {
             <p className="text-[13px] text-muted">Ao vincular, o nome vira mais uma razão social do cliente e é reconhecido sozinho nas próximas importações.</p>
           </Step>
 
+          {checks > 0 && (
+            <Step n={4} title="Validação: mesma empresa ou mesmo grupo?">
+              <p className="text-[15px]">
+                Encontramos nomes parecidos. Confirme o que é cada caso; o que você deixar para depois aparece de novo na próxima importação, e o "não" não é perguntado de novo.
+                <span className="ml-2 chip c-neutro">
+                  {decided} de {checks} decididos
+                </span>
+              </p>
+
+              {preview.same.length > 0 && (
+                <div className="flex flex-col gap-3">
+                  <h3 className="h-item">Parece a mesma empresa, escrita diferente</h3>
+                  {preview.same.map((x) => {
+                    const k = `${x.a}|${x.b}`;
+                    const v = sameChoice[k] ?? '';
+                    return (
+                      <div key={k} className="flex flex-col gap-3 rounded-md border border-line p-4">
+                        <div className="flex flex-col gap-1 text-[15px]">
+                          <span className="font-medium text-ink">{x.name_a}</span>
+                          <span className="font-medium text-ink">{x.name_b}</span>
+                        </div>
+                        <Choice
+                          label={`${x.name_a} e ${x.name_b}`}
+                          value={v}
+                          onChange={(nv) => setSameChoice({ ...sameChoice, [k]: nv })}
+                          options={[
+                            ['mesma', 'É a mesma empresa (uma ficha só)'],
+                            ['outra', 'São empresas diferentes'],
+                            ['', 'Decidir depois'],
+                          ]}
+                        />
+                        {v === 'mesma' && <p className="sub">Uma ficha com os dois nomes: "{x.name_a}". As respostas dos dois caem nela.</p>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {preview.groups.length > 0 && (
+                <div className="flex flex-col gap-3">
+                  <h3 className="h-item">Parecem do mesmo grupo (filiais, mesmo dono)</h3>
+                  <p className="sub -mt-2">Cada empresa continua com a sua ficha e as suas notas. O grupo serve para filtrar a carteira e mostrar as outras empresas do grupo na ficha.</p>
+                  {preview.groups.map((g) => {
+                    const ch = groupChoice[g.key] ?? { decision: '', name: g.suggested_name, members: g.members.map((m) => m.ref) };
+                    return (
+                      <div key={g.key} className="flex flex-col gap-3 rounded-md border border-line p-4">
+                        <ul className="flex flex-col gap-1.5">
+                          {g.members.map((m) => (
+                            <li key={m.ref}>
+                              <label className={`flex items-center gap-2 text-[15px] ${ch.decision === 'agrupar' ? 'cursor-pointer' : ''}`}>
+                                {ch.decision === 'agrupar' && (
+                                  <input
+                                    type="checkbox"
+                                    className="size-4 accent-[#0e0e0e]"
+                                    checked={ch.members.includes(m.ref)}
+                                    onChange={(e) => setGroup(g.key, { members: e.target.checked ? [...ch.members, m.ref] : ch.members.filter((r) => r !== m.ref) })}
+                                  />
+                                )}
+                                <span className="font-medium text-ink">{m.name}</span>
+                                {!m.is_new && <span className="chip c-neutro">já cadastrada{m.group_name ? ` · grupo ${m.group_name}` : ''}</span>}
+                              </label>
+                            </li>
+                          ))}
+                        </ul>
+                        <Choice
+                          label={`Grupo ${g.suggested_name}`}
+                          value={ch.decision}
+                          onChange={(nv) => setGroup(g.key, { decision: nv })}
+                          options={[
+                            ['agrupar', g.group_id ? `Incluir no grupo ${g.suggested_name}` : 'Criar grupo'],
+                            ['nao', 'Não são do mesmo grupo'],
+                            ['', 'Decidir depois'],
+                          ]}
+                        />
+                        {ch.decision === 'agrupar' && (
+                          <label className="flex max-w-sm flex-col">
+                            <span className="label">Nome do grupo</span>
+                            <input className="input" value={ch.name} onChange={(e) => setGroup(g.key, { name: e.target.value })} />
+                            {ch.members.length < 2 && <span className="sub mt-1 t-vermelho">Marque pelo menos duas empresas.</span>}
+                          </label>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Step>
+          )}
+
           <section className="card flex flex-wrap items-center justify-between gap-3 p-5">
             <span className="flex items-center gap-2.5 text-[15px]">
-              <span className="flex size-7 items-center justify-center rounded-full bg-action text-[13px] font-semibold text-on-action">4</span>
+              <span className="flex size-7 items-center justify-center rounded-full bg-action text-[13px] font-semibold text-on-action">{checks > 0 ? 5 : 4}</span>
               {surveyRows('nps')} respostas de NPS · {surveyRows('pos_venda')} de pós-venda · {preview.duplicates} já importadas antes (serão ignoradas)
             </span>
-            <button className="btn-primary" disabled={commit.isPending || missingLink} onClick={() => commit.mutate()}>
+            <button className="btn-primary" disabled={commit.isPending || missingLink || badGroup} onClick={() => commit.mutate()}>
               {commit.isPending ? 'Importando…' : 'Importar'}
             </button>
             <div className="w-full">

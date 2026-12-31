@@ -71,8 +71,8 @@ describe('importação da planilha de pesquisas', () => {
     const dump = JSON.stringify(db.prepare('SELECT * FROM responses').all());
     expect(dump).not.toMatch(/@x\.com|1\.2\.3\./);
 
-    // A nota cai na ficha do grupo e a empresa DPI é ligada ao cliente.
-    const sol = (await agent.get('/api/clients/by-code/10432')).body;
+    // A nota cai na ficha da filial (cada empresa do grupo tem a sua) e a empresa DPI é ligada a ela.
+    const sol = (await agent.get('/api/clients/by-code/10433')).body;
     const ficha = (await agent.get(`/api/clients/${sol.id}`)).body;
     expect(ficha.pos_venda.last_score).toBe(6);
     expect(ficha.pos_venda.color).toBe('vermelho');
@@ -120,5 +120,94 @@ describe('perguntas da pesquisa', () => {
       expect.objectContaining({ kind: 'nota', question: 'Férias entregues no prazo', score: null, answer: 'N/A · Não usamos' }),
       expect.objectContaining({ kind: 'etiqueta', question: 'Reclamação · Comunicação', answer: 'Demora no retorno' }),
     ]);
+  });
+});
+
+describe('contatos do mesmo envio', () => {
+  it('dois contatos do mesmo cliente no mesmo envio contam como duas respostas', async () => {
+    const { agent, db } = await setup();
+    const file = await workbook([
+      ['x', 'SOL NASCENTE NATAL LTDA', 'a@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-10 09:00:00', '2026-11-12 14:00:00', '10', '', '1.2.3.4', 'Maria', ''],
+      ['x', 'SOL NASCENTE NATAL LTDA', 'b@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-10 09:00:00', '2026-11-30 15:00:00', '8', '', '1.2.3.5', 'João', ''],
+    ]);
+    const send = async () => {
+      const preview = (await agent.post('/api/imports/preview').attach('file', file, 'export.xlsx').expect(200)).body;
+      const body = {
+        surveys: preview.surveys.map(({ name, kind, company_id }: { name: string; kind: string; company_id: number | null }) => ({ name, kind, company_id })),
+        names: [],
+      };
+      return (await agent.post(`/api/imports/${preview.token}/commit`).send(body).expect(200)).body;
+    };
+    const first = await send();
+    expect(first.new).toBe(2);
+    const again = await send();
+    expect(again).toMatchObject({ new: 0, duplicate: 2 });
+    const n = db.prepare("SELECT COUNT(*) AS n FROM responses WHERE created_key LIKE '2026-11-10T09:00%'").get() as { n: number };
+    expect(n.n).toBe(2);
+  });
+});
+
+describe('validação prévia: mesma empresa e mesmo grupo', () => {
+  it('reconhece erro de digitação e filiais, sem confundir palavras genéricas', async () => {
+    const { relation, groupNameFor } = await import('../src/lib/names.js');
+    expect(relation('AMERICA COMERCIO DE PRODUTOS IMPORTADOS LRDA', 'AMERICAN COMERCIO DE PRODUTOS IMPORTADOS LTDA')).toBe('mesma_empresa');
+    expect(relation('OMNI NATAL TECNOLOGIA LTDA', 'OMNI SALVADOR TECNOLOGIA LTDA')).toBe('mesmo_grupo');
+    expect(relation('AGIR ADMINISTRACAO IMOBILIARIA LTDA', 'GESF ADMINISTRACAO IMOBILIARIA LTDA')).toBeNull();
+    expect(relation('BMAM EMPREENDIMENTOS IMOBILIARIOS LTDA', 'CENA EMPREENDIMENTOS IMOBILIARIOS LTDA')).toBeNull();
+    expect(groupNameFor(['OMNI NATAL TECNOLOGIA LTDA', 'OMNI SALVADOR TECNOLOGIA LTDA'])).toBe('Omni');
+  });
+
+  it('aponta na prévia, grava a decisão e não pergunta de novo o que foi recusado', async () => {
+    const { agent, db } = await setup();
+    const file = await workbook([
+      ['x', 'OMNI NATAL TECNOLOGIA LTDA', 'a@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-01 09:00:00', '2026-11-02 10:00:00', '6', '', '', '', ''],
+      ['x', 'OMNI SALVADOR TECNOLOGIA LTDA', 'b@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-01 09:00:00', '2026-11-03 10:00:00', '8', '', '', '', ''],
+      ['x', 'AMERICA COMERCIO DE PRODUTOS IMPORTADOS LRDA', 'c@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-01 09:00:00', '2026-11-04 10:00:00', '9', '', '', '', ''],
+      ['x', 'AMERICAN COMERCIO DE PRODUTOS IMPORTADOS LTDA', 'd@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-05 09:00:00', '2026-11-06 10:00:00', '10', '', '', '', ''],
+      ['x', 'CERTA CONSTRUCOES CIVIS LTDA', 'e@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-01 09:00:00', '2026-11-07 10:00:00', '7', '', '', '', ''],
+      ['x', 'CERTA HOTEIS E TURISMO SA', 'f@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-01 09:00:00', '2026-11-08 10:00:00', '7', '', '', '', ''],
+      // Filial nova de um grupo que já existe na demonstração.
+      ['x', 'SOL NASCENTE PARNAMIRIM LTDA', 'g@x.com', 'Pesquisa Anual - RUI CADETE', '2026-11-01 09:00:00', '2026-11-09 10:00:00', '9', '', '', '', ''],
+    ]);
+    const preview = (await agent.post('/api/imports/preview').attach('file', file, 'export.xlsx').expect(200)).body;
+    expect(preview.same).toEqual([expect.objectContaining({ name_a: 'AMERICA COMERCIO DE PRODUTOS IMPORTADOS LRDA', name_b: 'AMERICAN COMERCIO DE PRODUTOS IMPORTADOS LTDA' })]);
+    const byName = Object.fromEntries(preview.groups.map((g: { suggested_name: string }) => [g.suggested_name, g]));
+    expect(Object.keys(byName).sort()).toEqual(['Certa', 'Omni', 'Sol Nascente']);
+    expect(byName['Sol Nascente'].group_id).toBeTruthy(); // sugere incluir no grupo que já existe
+    expect(byName['Sol Nascente'].members.map((m: { name: string }) => m.name).sort()).toEqual(['SOL NASCENTE PARNAMIRIM LTDA', 'Sol Nascente Mossoró', 'Sol Nascente Natal']);
+
+    const refs = (g: { members: { ref: string }[] }) => g.members.map((m) => m.ref);
+    const body = {
+      surveys: preview.surveys.map(({ name, kind, company_id }: { name: string; kind: string; company_id: number | null }) => ({ name, kind, company_id })),
+      names: preview.names.map((n: { norm: string }) => ({ norm: n.norm, action: 'create' })),
+      same: [{ a: preview.same[0].a, b: preview.same[0].b, decision: 'mesma' }],
+      groups: [
+        { decision: 'agrupar', name: 'Grupo Omni', members: refs(byName.Omni), all: refs(byName.Omni) },
+        { decision: 'nao', all: refs(byName.Certa) },
+        { decision: 'agrupar', name: 'Sol Nascente', members: refs(byName['Sol Nascente']), all: refs(byName['Sol Nascente']) },
+      ],
+    };
+    const result = (await agent.post(`/api/imports/${preview.token}/commit`).send(body).expect(200)).body;
+    expect(result).toMatchObject({ new: 7, clients_created: 6, names_linked: 1 });
+
+    const list = (await agent.get('/api/clients').expect(200)).body.clients as { id: number; name: string; group_name: string | null; nps: { average: number } | null; aliases: unknown[] }[];
+    const omni = list.filter((c) => c.group_name === 'Grupo Omni');
+    // Cada filial com a sua nota: o grupo não faz média.
+    expect(Object.fromEntries(omni.map((c) => [c.name, c.nps?.average]))).toEqual({ 'OMNI NATAL TECNOLOGIA LTDA': 6, 'OMNI SALVADOR TECNOLOGIA LTDA': 8 });
+    const america = list.find((c) => c.name.startsWith('AMERICA '))!;
+    expect(america.aliases.length).toBe(2);
+    expect(list.some((c) => c.name.startsWith('AMERICAN '))).toBe(false);
+    expect(list.find((c) => c.name.startsWith('CERTA HOTEIS'))!.group_name).toBeNull();
+    expect(list.find((c) => c.name === 'SOL NASCENTE PARNAMIRIM LTDA')!.group_name).toBe('Sol Nascente');
+
+    // A ficha mostra as outras empresas do grupo.
+    const natal = (await agent.get(`/api/clients/${omni.find((c) => c.name.includes('NATAL'))!.id}`).expect(200)).body;
+    expect(natal.group_members).toEqual([expect.objectContaining({ name: 'OMNI SALVADOR TECNOLOGIA LTDA', nps: expect.objectContaining({ average: 8 }) })]);
+
+    // Na próxima planilha, nada disso é perguntado de novo.
+    const again = (await agent.post('/api/imports/preview').attach('file', file, 'export.xlsx').expect(200)).body;
+    expect(again.same).toEqual([]);
+    expect(again.groups).toEqual([]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM name_pairs WHERE kind = 'outro_grupo'").get()).toEqual({ n: 1 });
   });
 });
